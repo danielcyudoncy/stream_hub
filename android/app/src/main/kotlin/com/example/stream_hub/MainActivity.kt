@@ -11,8 +11,83 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 class MainActivity : FlutterActivity() {
+    companion object {
+        private const val PLAYBACK_LIFECYCLE_CHANNEL = "stream_hub/playback_lifecycle"
+        private val activeMediaKitHandles =
+            java.util.Collections.synchronizedSet(mutableSetOf<Long>())
+        private val orphanedMediaKitHandles =
+            java.util.Collections.synchronizedSet(mutableSetOf<Long>())
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // Track native playback resources across Flutter hot restarts so
+        // orphaned MediaKit/ExoPlayer/NativeActivity streams never keep playing
+        // audio after the Dart isolate restarts.
+        flutterEngine.addEngineLifecycleListener(object : FlutterEngine.EngineLifecycleListener {
+            override fun onPreEngineRestart() {
+                synchronized(activeMediaKitHandles) {
+                    orphanedMediaKitHandles.addAll(activeMediaKitHandles)
+                    activeMediaKitHandles.clear()
+                }
+                ExoPlayerSurfaceView.releaseAll()
+                NativePlayerActivity.instance?.let { activity ->
+                    if (!activity.isFinishing && !activity.isDestroyed) {
+                        activity.finish()
+                    }
+                }
+                try {
+                    val ijkClass = Class.forName("com.example.stream_hub.IjkPlayerActivity")
+                    val companionField = ijkClass.getField("Companion").get(null)
+                    val instanceMethod = companionField.javaClass.getMethod("getInstance")
+                    val ijkInstance = instanceMethod.invoke(companionField) as? android.app.Activity
+                    if (ijkInstance != null && !ijkInstance.isFinishing && !ijkInstance.isDestroyed) {
+                        ijkInstance.finish()
+                    }
+                } catch (_: Throwable) {
+                    // IJK optional / not active.
+                }
+            }
+
+            override fun onEngineWillDestroy() {}
+        })
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            PLAYBACK_LIFECYCLE_CHANNEL,
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "registerMediaKitHandle" -> {
+                    val handle = (call.argument<Number>("handle"))?.toLong()
+                    if (handle != null && handle != 0L) {
+                        orphanedMediaKitHandles.remove(handle)
+                        activeMediaKitHandles.add(handle)
+                    }
+                    result.success(null)
+                }
+                "unregisterMediaKitHandle" -> {
+                    val handle = (call.argument<Number>("handle"))?.toLong()
+                    if (handle != null && handle != 0L) {
+                        activeMediaKitHandles.remove(handle)
+                        orphanedMediaKitHandles.remove(handle)
+                    }
+                    result.success(null)
+                }
+                "drainOrphanedMediaKitHandles" -> {
+                    val drained = synchronized(activeMediaKitHandles) {
+                        val combined = mutableSetOf<Long>()
+                        combined.addAll(orphanedMediaKitHandles)
+                        combined.addAll(activeMediaKitHandles)
+                        orphanedMediaKitHandles.clear()
+                        activeMediaKitHandles.clear()
+                        combined.toList()
+                    }
+                    result.success(drained)
+                }
+                else -> result.notImplemented()
+            }
+        }
 
         // Registers the native ExoPlayer SurfaceView platform view used by the
         // ExoPlayerSurfaceViewAdapter. The view is composed by SurfaceFlinger

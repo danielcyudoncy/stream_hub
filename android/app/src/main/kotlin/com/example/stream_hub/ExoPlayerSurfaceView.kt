@@ -80,6 +80,26 @@ class ExoPlayerSurfaceView(
         // Grace period between STATE_READY and the first rendered video frame;
         // mirrors NativePlayerActivity. Only armed when a video track exists.
         private const val RENDER_WATCHDOG_MS = 10_000L
+
+        private val activeInstances =
+            java.util.Collections.synchronizedSet(mutableSetOf<ExoPlayerSurfaceView>())
+
+        /**
+         * Stops and releases all live [ExoPlayerSurfaceView] instances.
+         * Called on Flutter engine hot-restart so orphaned platform views
+         * cannot continue playing audio in the background.
+         */
+        fun releaseAll() {
+            val snapshot = synchronized(activeInstances) { activeInstances.toList() }
+            if (snapshot.isEmpty()) return
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                snapshot.forEach { it.disposeInternal() }
+            } else {
+                Handler(Looper.getMainLooper()).post {
+                    snapshot.forEach { it.disposeInternal() }
+                }
+            }
+        }
     }
 
     private val player: ExoPlayer = run {
@@ -312,6 +332,7 @@ class ExoPlayerSurfaceView(
     }
 
     init {
+        activeInstances.add(this)
         player.addListener(playerListener)
         channel.setMethodCallHandler(this)
         events.setStreamHandler(streamHandler)
@@ -677,6 +698,7 @@ class ExoPlayerSurfaceView(
     private fun disposeInternal() {
         if (disposed) return
         disposed = true
+        activeInstances.remove(this)
         mainHandler.removeCallbacksAndMessages(null)
         channel.setMethodCallHandler(null)
         events.setStreamHandler(null)

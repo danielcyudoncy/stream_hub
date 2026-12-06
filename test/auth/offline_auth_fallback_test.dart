@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
+import 'package:hive/hive.dart';
 import 'package:stream_hub/core/logging/logging_service.dart';
 import 'package:stream_hub/modules/authentication/auth_controller.dart';
 import 'package:stream_hub/modules/authentication/models/user_model.dart';
@@ -12,9 +15,14 @@ class _FakeAuthLocalStorageService extends AuthLocalStorageService {
   String? _lastEmail;
   String? _preferredMethod;
   DateTime? _expiry;
+  int initCount = 0;
 
   @override
-  Future<AuthLocalStorageService> init() async => this;
+  Future<AuthLocalStorageService> init() async {
+    initCount++;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    return this;
+  }
 
   @override
   bool getRememberMe() => _rememberMe;
@@ -125,6 +133,68 @@ void main() {
       await controller.loginAnonymously();
       expect(controller.isAuthenticated.value, isTrue);
       expect(controller.currentUser.value?.id, 'guest_local');
+    });
+  });
+
+  group('AuthLocalStorageService Initialization Safety Tests', () {
+    late Directory tempDir;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('auth_storage_test_');
+      Hive.init(tempDir.path);
+    });
+
+    tearDown(() async {
+      await Hive.close();
+      if (tempDir.existsSync()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    test('Sync getters return safe defaults before init() without throwing', () {
+      final storage = AuthLocalStorageService();
+
+      expect(storage.isInitialized, isFalse);
+      expect(storage.getLastEmail(), isNull);
+      expect(storage.getPreferredLoginMethod(), isNull);
+      expect(storage.getRememberMe(), isFalse);
+      expect(storage.getSessionExpiry(), isNull);
+      expect(storage.isSessionValid(), isFalse);
+    });
+
+    test('Concurrent init() and pre-init async writes complete cleanly', () async {
+      final storage = AuthLocalStorageService();
+      final expiry = DateTime.now().add(const Duration(days: 7));
+
+      // Trigger concurrent init() calls and a write before init completes
+      await Future.wait([
+        storage.init(),
+        storage.init(),
+        storage.saveSessionExpiry(expiry),
+      ]);
+
+      expect(storage.isInitialized, isTrue);
+      expect(storage.isSessionValid(), isTrue);
+      expect(
+        storage.getSessionExpiry()?.millisecondsSinceEpoch,
+        expiry.millisecondsSinceEpoch,
+      );
+    });
+
+    test('AuthRepository.initialize() deduplicates concurrent calls', () async {
+      final authService = AuthService();
+      final localStorage = _FakeAuthLocalStorageService();
+      final repo = AuthRepository(
+        authService: authService,
+        localStorage: localStorage,
+      );
+
+      await Future.wait([
+        repo.initialize(),
+        repo.initialize(),
+      ]);
+
+      expect(localStorage.initCount, 1);
     });
   });
 }

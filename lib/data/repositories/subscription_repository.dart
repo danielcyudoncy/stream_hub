@@ -71,7 +71,9 @@ class SubscriptionRepositoryImpl extends GetxService implements SubscriptionRepo
       final trialSub = SubscriptionModel.trial(userId: userId, email: '');
       await _localService.saveSubscription(trialSub);
       _updateCurrent(trialSub);
-      _remoteService.syncToFirestore(trialSub);
+      if (userId != SubscriptionRemoteService.localUserId) {
+        _remoteService.syncToFirestore(trialSub);
+      }
     }
   }
 
@@ -87,7 +89,7 @@ class SubscriptionRepositoryImpl extends GetxService implements SubscriptionRepo
         return user.uid;
       }
     } catch (_) {}
-    return 'local_user';
+    return SubscriptionRemoteService.localUserId;
   }
 
   @override
@@ -103,20 +105,25 @@ class SubscriptionRepositoryImpl extends GetxService implements SubscriptionRepo
       if (!forceRefresh) return local;
     }
 
-    // 2. Refresh from Firestore if available
+    // 2. Refresh from Firestore if signed in and available
     final userId = _getEffectiveUserId();
-    final remote = await _remoteService.fetchFromFirestore(userId);
-    if (remote != null) {
-      await _localService.saveSubscription(remote);
-      _updateCurrent(remote);
-      return remote;
+    final isSignedIn = userId != SubscriptionRemoteService.localUserId;
+    if (isSignedIn) {
+      final remote = await _remoteService.fetchFromFirestore(userId);
+      if (remote != null) {
+        await _localService.saveSubscription(remote);
+        _updateCurrent(remote);
+        return remote;
+      }
     }
 
     // 3. If neither local nor remote exists, grant the 30-day VIP trial
     if (_currentSubscription.status == SubscriptionStatus.none) {
       final trialSub = SubscriptionModel.trial(userId: userId, email: '');
       await _localService.saveSubscription(trialSub);
-      await _remoteService.syncToFirestore(trialSub);
+      if (isSignedIn) {
+        await _remoteService.syncToFirestore(trialSub);
+      }
       _updateCurrent(trialSub);
       return trialSub;
     }

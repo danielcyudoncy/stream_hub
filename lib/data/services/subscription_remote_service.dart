@@ -1,4 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:get/get.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/logging/logging_service.dart';
@@ -9,19 +11,25 @@ import 'paystack_service.dart';
 
 /// Service responsible for remote operations: Paystack API & Cloud Firestore syncing.
 class SubscriptionRemoteService extends GetxService {
+  /// Fallback user ID used when no Firebase Auth user is signed in.
+  static const String localUserId = 'local_user';
+
   final PaystackService _paystackService;
   final FirebaseService? _firebaseService;
   final FirebaseFirestore? _firestore;
+  final String? Function()? _currentUserIdProvider;
   final LoggingService _logger;
 
   SubscriptionRemoteService({
     PaystackService? paystackService,
     FirebaseService? firebaseService,
     FirebaseFirestore? firestore,
+    String? Function()? currentUserIdProvider,
     LoggingService? logger,
   })  : _paystackService = paystackService ?? (Get.isRegistered<PaystackService>() ? Get.find<PaystackService>() : PaystackService()),
         _firebaseService = firebaseService ?? (Get.isRegistered<FirebaseService>() ? Get.find<FirebaseService>() : null),
         _firestore = firestore,
+        _currentUserIdProvider = currentUserIdProvider,
         _logger = logger ?? (Get.isRegistered<LoggingService>() ? Get.find<LoggingService>() : LoggingService());
 
   FirebaseFirestore? get _effectiveFirestore {
@@ -31,6 +39,27 @@ class SubscriptionRemoteService extends GetxService {
     } catch (_) {
       return null;
     }
+  }
+
+  String? _currentAuthenticatedUserId() {
+    final provider = _currentUserIdProvider;
+    if (provider != null) {
+      return provider();
+    }
+    try {
+      if (Firebase.apps.isEmpty) return null;
+      return FirebaseAuth.instance.currentUser?.uid;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Firestore rules under `users/{userId}` require `request.auth != null && request.auth.uid == userId`.
+  /// Skip remote reads/writes for signed-out sessions (`local_user`) or mismatched UIDs.
+  bool _canAccessRemoteUser(String userId) {
+    if (userId.isEmpty || userId == localUserId) return false;
+    final authUid = _currentAuthenticatedUserId();
+    return authUid != null && authUid.isNotEmpty && authUid == userId;
   }
 
   /// Initiates a transaction on Paystack for the subscription plan.
@@ -102,7 +131,7 @@ class SubscriptionRemoteService extends GetxService {
   /// Synchronizes subscription document to Firestore under users/{userId}/subscription
   Future<void> syncToFirestore(SubscriptionModel subscription) async {
     final firestore = _effectiveFirestore;
-    if (firestore == null || subscription.userId.isEmpty) return;
+    if (firestore == null || !_canAccessRemoteUser(subscription.userId)) return;
 
     try {
       await firestore
@@ -120,7 +149,7 @@ class SubscriptionRemoteService extends GetxService {
   /// Reads remote subscription state from Firestore.
   Future<SubscriptionModel?> fetchFromFirestore(String userId) async {
     final firestore = _effectiveFirestore;
-    if (firestore == null || userId.isEmpty) return null;
+    if (firestore == null || !_canAccessRemoteUser(userId)) return null;
 
     try {
       final doc = await firestore

@@ -1,7 +1,16 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
 import 'package:stream_hub/core/guards/subscription_guard.dart';
+import 'package:stream_hub/core/logging/logging_service.dart';
 import 'package:stream_hub/data/models/subscription/paystack_transaction_response.dart';
 import 'package:stream_hub/data/models/subscription/subscription_model.dart';
+import 'package:stream_hub/data/repositories/subscription_repository.dart';
+import 'package:stream_hub/data/services/database_service.dart';
+import 'package:stream_hub/data/services/firebase_service.dart';
+import 'package:stream_hub/data/services/paystack_service.dart';
+import 'package:stream_hub/data/services/subscription_local_service.dart';
+import 'package:stream_hub/data/services/subscription_remote_service.dart';
 
 void main() {
   group('SubscriptionModel Tests', () {
@@ -200,4 +209,124 @@ void main() {
       expect(allowed, false);
     });
   });
+
+  group('SubscriptionRemoteService Signed-Out Guard Tests', () {
+    setUp(() {
+      Get.reset();
+      Get.put<LoggingService>(LoggingService(), permanent: true);
+    });
+
+    tearDown(() {
+      Get.reset();
+    });
+
+    test('Skips Firestore sync and fetch for local_user or signed-out sessions', () async {
+      final spyFirestore = _SpyFirestore();
+      String? activeUid;
+
+      final remoteService = SubscriptionRemoteService(
+        paystackService: _StubPaystackService(),
+        firebaseService: _AvailableFirebaseService(),
+        firestore: spyFirestore,
+        currentUserIdProvider: () => activeUid,
+      );
+
+      // Signed out + local_user
+      final localTrial = SubscriptionModel.trial(
+        userId: SubscriptionRemoteService.localUserId,
+        email: '',
+      );
+      await remoteService.syncToFirestore(localTrial);
+      expect(await remoteService.fetchFromFirestore(SubscriptionRemoteService.localUserId), isNull);
+
+      // Signed out even with a real UID
+      final userSub = SubscriptionModel.trial(userId: 'uid_123', email: 'a@b.com');
+      await remoteService.syncToFirestore(userSub);
+      expect(await remoteService.fetchFromFirestore('uid_123'), isNull);
+
+      // Signed in as a different user
+      activeUid = 'uid_other';
+      await remoteService.syncToFirestore(userSub);
+      await remoteService.syncToFirestore(localTrial);
+      expect(await remoteService.fetchFromFirestore('uid_123'), isNull);
+
+      expect(spyFirestore.collectionCallCount, 0);
+    });
+
+    test('SubscriptionRepositoryImpl skips Firestore when signed out (local_user)', () async {
+      final localService = _InMemorySubscriptionLocalService();
+      final spyRemote = _SpySubscriptionRemoteService();
+
+      final repo = SubscriptionRepositoryImpl(
+        localService: localService,
+        remoteService: spyRemote,
+      );
+
+      final sub = await repo.getSubscription();
+      expect(sub.userId, SubscriptionRemoteService.localUserId);
+      expect(sub.isTrial, isTrue);
+      expect(localService.saved?.userId, SubscriptionRemoteService.localUserId);
+      expect(spyRemote.fetchCalls, 0);
+      expect(spyRemote.syncCalls, 0);
+    });
+  });
+}
+
+class _AvailableFirebaseService extends FirebaseService {
+  @override
+  bool get isAvailable => true;
+}
+
+class _StubPaystackService extends PaystackService {}
+
+class _SpyFirestore implements FirebaseFirestore {
+  int collectionCallCount = 0;
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String collectionPath) {
+    collectionCallCount++;
+    throw StateError('Firestore should not be called in this test');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _StubDatabaseService extends DatabaseService {}
+
+class _InMemorySubscriptionLocalService extends SubscriptionLocalService {
+  _InMemorySubscriptionLocalService()
+      : super(databaseService: _StubDatabaseService());
+
+  SubscriptionModel? saved;
+
+  @override
+  Future<SubscriptionModel?> getSubscription([String? userId]) async => saved;
+
+  @override
+  Future<void> saveSubscription(SubscriptionModel subscription) async {
+    saved = subscription;
+  }
+}
+
+class _SpySubscriptionRemoteService extends SubscriptionRemoteService {
+  int fetchCalls = 0;
+  int syncCalls = 0;
+
+  _SpySubscriptionRemoteService()
+      : super(
+          paystackService: _StubPaystackService(),
+          firebaseService: _AvailableFirebaseService(),
+        );
+
+  @override
+  Future<SubscriptionModel?> fetchFromFirestore(String userId) async {
+    fetchCalls++;
+    return null;
+  }
+
+  @override
+  Future<void> syncToFirestore(SubscriptionModel subscription) async {
+    syncCalls++;
+  }
 }

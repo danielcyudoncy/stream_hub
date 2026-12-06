@@ -10,6 +10,7 @@ import 'core/constants/app_constants.dart';
 import 'core/helpers/platform_helper.dart';
 import 'core/localization/app_translations.dart';
 import 'core/logging/logging_service.dart';
+import 'core/media/player/playback_lifecycle_guard.dart';
 import 'core/network/app_http_overrides.dart';
 import 'core/theme/app_theme.dart';
 import 'core/routes/app_pages.dart';
@@ -29,6 +30,7 @@ void main() async {
   PaintingBinding.instance.imageCache.maximumSize = 100; // max 100 decoded images
   HttpOverrides.global = AppHttpOverrides();
   MediaKit.ensureInitialized();
+  await PlaybackLifecycleGuard.cleanupOrphanedPlayers();
   await PlatformHelper.initialize();
   await Hive.initFlutter();
   Hive.registerAdapter(ProviderModelAdapter());

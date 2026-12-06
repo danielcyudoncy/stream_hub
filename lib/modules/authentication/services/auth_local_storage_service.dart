@@ -6,13 +6,61 @@ import '../constants/auth_constants.dart';
 class AuthLocalStorageService extends GetxService {
   final LoggingService _logger = Get.find<LoggingService>();
 
-  late Box _box;
+  Box? _box;
+  Future<AuthLocalStorageService>? _initFuture;
 
-  Future<AuthLocalStorageService> init() async {
+  bool get isInitialized => _box?.isOpen ?? false;
+
+  Future<AuthLocalStorageService> init() {
+    if (_box?.isOpen ?? false) {
+      return Future.value(this);
+    }
+    final inFlight = _initFuture;
+    if (inFlight != null) {
+      return inFlight;
+    }
+    final future = _performInit();
+    _initFuture = future;
+    return future;
+  }
+
+  Future<AuthLocalStorageService> _performInit() async {
     _logger.info('Initializing AuthLocalStorageService...', tag: 'AuthLocalStorage');
-    _box = await _openBoxSafe(AuthConstants.boxAuth);
-    _logger.info('AuthLocalStorageService initialized.', tag: 'AuthLocalStorage');
-    return this;
+    try {
+      _box = await _openBoxSafe(AuthConstants.boxAuth);
+      _logger.info('AuthLocalStorageService initialized.', tag: 'AuthLocalStorage');
+      return this;
+    } finally {
+      _initFuture = null;
+    }
+  }
+
+  Future<Box?> _ensureBox() async {
+    if (_box?.isOpen ?? false) return _box;
+    await init();
+    return _box;
+  }
+
+  T? _readValue<T>(String key, String description) {
+    final box = _box;
+    if (box == null || !box.isOpen) return null;
+    try {
+      final value = box.get(key);
+      return value is T ? value : null;
+    } catch (e) {
+      _logger.warning('Failed to read $description', tag: 'AuthLocalStorage', error: e);
+      return null;
+    }
+  }
+
+  Future<void> _writeValue(String key, Object? value, String description) async {
+    try {
+      final box = await _ensureBox();
+      if (box == null || !box.isOpen) return;
+      await box.put(key, value);
+    } catch (e) {
+      _logger.warning('Failed to save $description', tag: 'AuthLocalStorage', error: e);
+    }
   }
 
   Future<Box> _openBoxSafe(String name) async {
@@ -26,78 +74,49 @@ class AuthLocalStorageService extends GetxService {
   }
 
   String? getLastEmail() {
-    try {
-      final value = _box.get(AuthConstants.keyLastEmail);
-      if (value is String && value.isNotEmpty) return value;
-      return null;
-    } catch (e) {
-      _logger.warning('Failed to read last email', tag: 'AuthLocalStorage', error: e);
-      return null;
-    }
+    final value = _readValue<String>(AuthConstants.keyLastEmail, 'last email');
+    return (value != null && value.isNotEmpty) ? value : null;
   }
 
   Future<void> saveLastEmail(String email) async {
-    try {
-      await _box.put(AuthConstants.keyLastEmail, email.trim());
-    } catch (e) {
-      _logger.warning('Failed to save last email', tag: 'AuthLocalStorage', error: e);
-    }
+    await _writeValue(AuthConstants.keyLastEmail, email.trim(), 'last email');
   }
 
   String? getPreferredLoginMethod() {
-    try {
-      final value = _box.get(AuthConstants.keyPreferredLoginMethod);
-      if (value is String && value.isNotEmpty) return value;
-      return null;
-    } catch (e) {
-      _logger.warning('Failed to read preferred login method', tag: 'AuthLocalStorage', error: e);
-      return null;
-    }
+    final value = _readValue<String>(
+      AuthConstants.keyPreferredLoginMethod,
+      'preferred login method',
+    );
+    return (value != null && value.isNotEmpty) ? value : null;
   }
 
   Future<void> savePreferredLoginMethod(String method) async {
-    try {
-      await _box.put(AuthConstants.keyPreferredLoginMethod, method);
-    } catch (e) {
-      _logger.warning('Failed to save preferred login method', tag: 'AuthLocalStorage', error: e);
-    }
+    await _writeValue(
+      AuthConstants.keyPreferredLoginMethod,
+      method,
+      'preferred login method',
+    );
   }
 
   bool getRememberMe() {
-    try {
-      final value = _box.get(AuthConstants.keyRememberMe);
-      return value is bool ? value : false;
-    } catch (e) {
-      _logger.warning('Failed to read remember me preference', tag: 'AuthLocalStorage', error: e);
-      return false;
-    }
+    return _readValue<bool>(AuthConstants.keyRememberMe, 'remember me preference') ?? false;
   }
 
   Future<void> saveRememberMe(bool value) async {
-    try {
-      await _box.put(AuthConstants.keyRememberMe, value);
-    } catch (e) {
-      _logger.warning('Failed to save remember me preference', tag: 'AuthLocalStorage', error: e);
-    }
+    await _writeValue(AuthConstants.keyRememberMe, value, 'remember me preference');
   }
 
   DateTime? getSessionExpiry() {
-    try {
-      final value = _box.get(AuthConstants.keySessionExpiresAt);
-      if (value is int) return DateTime.fromMillisecondsSinceEpoch(value);
-      return null;
-    } catch (e) {
-      _logger.warning('Failed to read session expiry', tag: 'AuthLocalStorage', error: e);
-      return null;
-    }
+    final millis = _readValue<int>(AuthConstants.keySessionExpiresAt, 'session expiry');
+    return millis != null ? DateTime.fromMillisecondsSinceEpoch(millis) : null;
   }
 
   Future<void> saveSessionExpiry(DateTime expiry) async {
-    try {
-      await _box.put(AuthConstants.keySessionExpiresAt, expiry.millisecondsSinceEpoch);
-    } catch (e) {
-      _logger.warning('Failed to save session expiry', tag: 'AuthLocalStorage', error: e);
-    }
+    await _writeValue(
+      AuthConstants.keySessionExpiresAt,
+      expiry.millisecondsSinceEpoch,
+      'session expiry',
+    );
   }
 
   bool isSessionValid() {
@@ -108,10 +127,12 @@ class AuthLocalStorageService extends GetxService {
 
   Future<void> clearAuthSession() async {
     try {
-      await _box.delete(AuthConstants.keyLastEmail);
-      await _box.delete(AuthConstants.keyPreferredLoginMethod);
-      await _box.delete(AuthConstants.keyRememberMe);
-      await _box.delete(AuthConstants.keySessionExpiresAt);
+      final box = await _ensureBox();
+      if (box == null || !box.isOpen) return;
+      await box.delete(AuthConstants.keyLastEmail);
+      await box.delete(AuthConstants.keyPreferredLoginMethod);
+      await box.delete(AuthConstants.keyRememberMe);
+      await box.delete(AuthConstants.keySessionExpiresAt);
       _logger.info('Auth session cleared.', tag: 'AuthLocalStorage');
     } catch (e) {
       _logger.warning('Failed to clear auth session', tag: 'AuthLocalStorage', error: e);

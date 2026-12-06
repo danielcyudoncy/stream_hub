@@ -11,6 +11,7 @@ import 'package:stream_hub/core/media/enums/player_quality.dart';
 import 'package:stream_hub/core/media/enums/aspect_ratio_mode.dart';
 import 'package:stream_hub/core/media/player/buffer_info.dart';
 import 'package:stream_hub/core/media/player/playable_media_session.dart';
+import 'package:stream_hub/core/media/player/playback_lifecycle_guard.dart';
 import 'package:stream_hub/core/media/player/player_adapter.dart';
 import 'package:stream_hub/core/logging/logging_service.dart';
 import 'package:stream_hub/core/media/player/pip_floating_capable.dart';
@@ -57,6 +58,8 @@ class MediaKitPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
 
   Floating? _floating;
   bool _inPip = false;
+  int? _registeredNativeHandle;
+  bool _disposed = false;
 
   MediaKitPlayerAdapter({
     LoggingService? logger,
@@ -115,11 +118,14 @@ class MediaKitPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
   @override
   Future<void> initialize() async {
     if (_player != null) return;
-    _player = mk.Player(
+    _disposed = false;
+    final player = mk.Player(
       configuration: const mk.PlayerConfiguration(
         bufferSize: 32 * 1024 * 1024,
       ),
     );
+    _player = player;
+    unawaited(_registerNativeHandle(player));
 
     // Apply libmpv properties required for live IPTV streams (MPEG-TS, HLS).
     // These must be set before any media is opened.
@@ -280,6 +286,21 @@ class MediaKitPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
     }
   }
 
+  Future<void> _registerNativeHandle(mk.Player player) async {
+    if (!Platform.isAndroid) return;
+    try {
+      final handle = await player.handle;
+      if (_disposed || _player != player) {
+        await PlaybackLifecycleGuard.unregisterMediaKitHandle(handle);
+        return;
+      }
+      _registeredNativeHandle = handle;
+      await PlaybackLifecycleGuard.registerMediaKitHandle(handle);
+    } catch (_) {
+      // Best-effort tracking for hot-restart cleanup.
+    }
+  }
+
   /// Derives the playback state from the native player after buffering ends.
   ///
   /// media_kit's `buffering` stream only signals the transition into and out of
@@ -300,6 +321,12 @@ class MediaKitPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
 
   @override
   Future<void> dispose() async {
+    _disposed = true;
+    final registeredHandle = _registeredNativeHandle;
+    _registeredNativeHandle = null;
+    if (registeredHandle != null) {
+      await PlaybackLifecycleGuard.unregisterMediaKitHandle(registeredHandle);
+    }
     await _positionSub?.cancel();
     await _bufferSub?.cancel();
     await _volumeSub?.cancel();

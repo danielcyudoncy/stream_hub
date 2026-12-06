@@ -27,16 +27,29 @@ class AuthRepository extends GetxService {
 
   final LoggingService _logger = Get.find<LoggingService>();
   bool _initialized = false;
+  Future<void>? _initFuture;
 
   Stream<UserModel?> getCurrentUserStream() => _userStreamController.stream;
 
   bool get isFirebaseAvailable => _firebaseService?.isAvailable ?? false;
 
-  Future<void> initialize() async {
-    if (_initialized) return;
-    await _authService.init();
-    await _localStorage.init();
-    _initialized = true;
+  Future<void> initialize() {
+    if (_initialized) return Future.value();
+    final inFlight = _initFuture;
+    if (inFlight != null) return inFlight;
+    final future = _performInitialize();
+    _initFuture = future;
+    return future;
+  }
+
+  Future<void> _performInitialize() async {
+    try {
+      await _authService.init();
+      await _localStorage.init();
+      _initialized = true;
+    } finally {
+      _initFuture = null;
+    }
   }
 
   Future<UserModel?> getCurrentUser() async {
@@ -181,6 +194,7 @@ class AuthRepository extends GetxService {
         await setSessionExpiry(DateTime.now().add(AuthConstants.sessionDuration));
         return user;
       }
+      await _localStorage.init();
       if (_localStorage.isSessionValid()) {
         return await _authService.getCurrentUser().timeout(
               const Duration(seconds: 3),
