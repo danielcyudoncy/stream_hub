@@ -11,9 +11,8 @@ import 'package:stream_hub/data/sources/free_tv_sources.dart';
 /// quality-filtering the normalized Free Live TV catalog.
 ///
 /// Ingests stream-health-aware JSON datasets from dearbulut/iptv (IPTV Nexus)
-/// plus bundled Xtream-style provider playlists (Portal 5458), normalizes
-/// models, merges metadata, deduplicates by stable ID, and filters through the
-/// quality layer.
+/// plus optional build-time custom M3U feeds, normalizes models, merges metadata,
+/// deduplicates by stable ID, and filters through the quality layer.
 class FreeTvService {
   final FreeTvCatalogBuilder _builder;
   final LoggingService _logger;
@@ -25,10 +24,12 @@ class FreeTvService {
     LoggingService? logger,
   })  : _builder = builder ??
             FreeTvCatalogBuilder(
-              m3uRemoteDataSource: CustomM3uFreeTvRemoteDataSource(
-                source: FreeTvSources.portal5458,
-                logger: logger,
-              ),
+              m3uRemoteDataSource: FreeTvSources.customPortal != null
+                  ? CustomM3uFreeTvRemoteDataSource(
+                      source: FreeTvSources.customPortal!,
+                      logger: logger,
+                    )
+                  : null,
               logger: logger,
             ),
         _logger = logger ?? LoggingService();

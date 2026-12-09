@@ -41,13 +41,18 @@ class PlaybackAnalyticsModelAdapter extends TypeAdapter<PlaybackAnalyticsModel> 
 
   @override
   PlaybackAnalyticsModel read(BinaryReader reader) {
+    final sessionId = reader.readString();
+    final itemId = reader.readString();
+    final providerType = reader.readString();
+    final startedAt = DateTime.fromMillisecondsSinceEpoch(reader.readInt());
+    final endedAtMs = reader.readInt();
     return PlaybackAnalyticsModel(
-      sessionId: reader.readString(),
-      itemId: reader.readString(),
-      providerType: reader.readString(),
-      startedAt: DateTime.fromMillisecondsSinceEpoch(reader.readInt()),
-      endedAt: reader.readInt() > 0
-          ? DateTime.fromMillisecondsSinceEpoch(reader.readInt())
+      sessionId: sessionId,
+      itemId: itemId,
+      providerType: providerType,
+      startedAt: startedAt,
+      endedAt: endedAtMs > 0
+          ? DateTime.fromMillisecondsSinceEpoch(endedAtMs)
           : null,
       totalWatchTimeSeconds: reader.readInt(),
       bufferedTimeSeconds: reader.readInt(),
@@ -178,18 +183,27 @@ class PlaybackLocalService {
   /// Safe to call more than once: boxes are only opened when not already open,
   /// so the type adapters are never registered twice.
   Future<PlaybackLocalService> init() async {
-    if (!Hive.isBoxOpen(boxSessions)) {
+    if (!Hive.isAdapterRegistered(10)) {
       Hive.registerAdapter(PlaybackSessionModelAdapter());
-      _sessionsBox = await Hive.openBox<PlaybackSessionModel>(boxSessions);
     }
-    if (!Hive.isBoxOpen(boxAnalytics)) {
+    _sessionsBox = Hive.isBoxOpen(boxSessions)
+        ? Hive.box<PlaybackSessionModel>(boxSessions)
+        : await Hive.openBox<PlaybackSessionModel>(boxSessions);
+
+    if (!Hive.isAdapterRegistered(11)) {
       Hive.registerAdapter(PlaybackAnalyticsModelAdapter());
-      _analyticsBox = await Hive.openBox<PlaybackAnalyticsModel>(boxAnalytics);
     }
-    if (!Hive.isBoxOpen(boxSettings)) {
+    _analyticsBox = Hive.isBoxOpen(boxAnalytics)
+        ? Hive.box<PlaybackAnalyticsModel>(boxAnalytics)
+        : await Hive.openBox<PlaybackAnalyticsModel>(boxAnalytics);
+
+    if (!Hive.isAdapterRegistered(12)) {
       Hive.registerAdapter(PlayerSettingsModelAdapter());
-      _settingsBox = await Hive.openBox<PlayerSettingsModel>(boxSettings);
     }
+    _settingsBox = Hive.isBoxOpen(boxSettings)
+        ? Hive.box<PlayerSettingsModel>(boxSettings)
+        : await Hive.openBox<PlayerSettingsModel>(boxSettings);
+
     logger.info('PlaybackLocalService initialized', tag: 'PlaybackLocalService');
     return this;
   }

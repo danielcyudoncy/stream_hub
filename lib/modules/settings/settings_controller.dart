@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:stream_hub/core/errors/exceptions.dart';
 import 'package:stream_hub/core/logging/logging_service.dart';
+import 'package:stream_hub/modules/authentication/auth_controller.dart';
+import 'package:stream_hub/modules/authentication/repositories/auth_repository.dart';
 import 'package:stream_hub/core/media/enums/playback_engine_preference.dart';
 import 'package:stream_hub/core/media/player/player_settings.dart';
 import 'package:stream_hub/core/media/repositories/playback_repository.dart';
@@ -378,6 +380,13 @@ class SettingsController extends GetxController {
     try {
       isLoading.value = true;
       errorMessage.value = '';
+      if (Get.isRegistered<AuthController>()) {
+        await Get.find<AuthController>().logout();
+        return;
+      }
+      if (Get.isRegistered<AuthRepository>()) {
+        await Get.find<AuthRepository>().logout();
+      }
       Get.offAllNamed('/login');
     } catch (e) {
       errorMessage.value = 'Failed to log out.';

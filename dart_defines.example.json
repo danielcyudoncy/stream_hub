@@ -1,0 +1,6 @@
+{
+  "TMDB_API_KEY": "",
+  "PAYSTACK_SECRET_KEY": "",
+  "FREE_TV_PORTAL_URL": "",
+  "SUBSCRIPTION_API_BASE_URL": "https://us-central1-stream-hub-fecfa.cloudfunctions.net"
+}

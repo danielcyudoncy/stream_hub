@@ -142,18 +142,29 @@ class AuthenticationEngine {
   /// embed credentials in the URL (e.g. Xtream) return an authenticated URL;
   /// header-based providers return the URL unchanged.
   String applyAuthenticationToUrl(ProviderSession session, String url) {
-    if (session.portalToken != null && session.username != null) {
-      final uri = Uri.parse(url);
-      return uri
-          .replace(
-            queryParameters: {
-              ...uri.queryParameters,
-              'token': session.portalToken!,
-              if (session.username != null) 'username': session.username!,
-            },
-          )
-          .toString();
+    final isPortalSession =
+        session.providerType == MediaSourceType.stalker ||
+        (session.portalToken != null && session.portalToken!.isNotEmpty);
+    if (!isPortalSession) {
+      return url;
     }
-    return url;
+    final token = session.portalToken;
+    final username = session.username;
+    if ((token == null || token.isEmpty) &&
+        (username == null || username.isEmpty)) {
+      return url;
+    }
+    final uri = Uri.tryParse(url);
+    if (uri == null) return url;
+    final updatedParams = Map<String, String>.from(uri.queryParameters);
+    if (token != null && token.isNotEmpty && !updatedParams.containsKey('token')) {
+      updatedParams['token'] = token;
+    }
+    if (username != null &&
+        username.isNotEmpty &&
+        !updatedParams.containsKey('username')) {
+      updatedParams['username'] = username;
+    }
+    return uri.replace(queryParameters: updatedParams).toString();
   }
 }

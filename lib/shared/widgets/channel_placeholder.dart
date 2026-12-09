@@ -38,7 +38,7 @@ class ChannelPlaceholder extends StatelessWidget {
                   ),
                   SizedBox(height: effectiveSpacing),
                   Text(
-                    'chamDTech',
+                    'StreamHub Pro',
                     style: TextStyle(
                       fontSize: effectiveFontSize,
                       fontWeight: FontWeight.w800,

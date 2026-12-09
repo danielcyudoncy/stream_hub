@@ -91,13 +91,16 @@ class SeriesController extends GetxController {
   final RxSet<String> completedSeriesIds = <String>{}.obs;
   final RxList<String> availableGenres = <String>[].obs;
 
+  Worker? _activeProviderWorker;
+  StreamSubscription? _seriesSubscription;
+
   @override
   void onInit() {
     super.onInit();
     if (Get.isRegistered<ProviderRepository>()) {
       final providerRepo = Get.find<ProviderRepository>();
       selectedProvider.value = providerRepo.activeProviderId.value;
-      ever(providerRepo.activeProviderId, (id) {
+      _activeProviderWorker = ever(providerRepo.activeProviderId, (id) {
         if (selectedProvider.value != id) {
           selectedProvider.value = id;
           if (selectedProvider.value.isEmpty) {
@@ -111,7 +114,7 @@ class SeriesController extends GetxController {
     }
     _loadSeries();
     _subscribeToCatalogUpdates();
-    mediaLibrary.seriesStream.listen((items) {
+    _seriesSubscription = mediaLibrary.seriesStream.listen((items) {
       if (items.isNotEmpty) {
         final sorted = items.toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
         _allSeries
@@ -143,6 +146,10 @@ class SeriesController extends GetxController {
 
   @override
   void onClose() {
+    _activeProviderWorker?.dispose();
+    _activeProviderWorker = null;
+    _seriesSubscription?.cancel();
+    _seriesSubscription = null;
     _catalogSubscription?.cancel();
     super.onClose();
   }

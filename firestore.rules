@@ -1,30 +1,261 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Authenticated user cloud sync data: users can only read and write their own documents
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users/{userId}/subscription/{document=**}
+    // Document ID: e.g., "current"
+    // Access: Owner read-only; client writes are denied (Admin SDK / Cloud Functions only).
+    // Fields: userId, email, status, tier, planCode, planName, amount, currency,
+    //         interval, subscriptionCode, customerCode, reference, startDate,
+    //         expiryDate, createdAt, updatedAt, isAutoRenewing
+    //
+    // Collection: users/{userId}/sync/{docId}
+    // Document IDs: "favorites", "watch_history", "preferences"
+    // Fields:
+    //   - favorites: items (list <= 5000, required), updatedAt (timestamp, required)
+    //   - watch_history: sessions (list <= 5000, required), updatedAt (timestamp, required)
+    //   - preferences: preferences (map <= 200 keys, required), updatedAt (timestamp, required)
+    //
+    // Collection: users/{userId}/{subcollection}/{document=**}
+    // Scope: Other user-owned subcollections (e.g., profiles, preferences),
+    //        explicitly excluding "subscription" and "sync".
+    //
+    // Collection: pairings/{code}
+    // Document ID: 6-character uppercase alphanumeric pairing code (^[A-Z0-9]{6}$)
+    // Fields:
+    //   - code: string (required, immutable, == document ID)
+    //   - providerType: string (required, immutable, in ['m3u', 'xtream', 'stalker', 'xmltv', 'custom'])
+    //   - fieldDefs: list (required, immutable, size 1..20)
+    //   - formData: null on create; map (<= 15 keys, allowed provider form keys) on update
+    //   - createdAt: timestamp (required, immutable)
+    //   - expiresAt: timestamp (required, immutable, > request.time and <= request.time + 10m on create)
+    //   - status: string (required, 'pending' on create -> 'completed' on update)
+    //   - completedAt: timestamp (required on update)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
     }
 
-    // Pairing documents are ephemeral (5-minute TTL) and contain no sensitive account data.
-    // The TV creates the pending pairing, and phone browsers (scanned via QR) read the schema
-    // and submit the provider formData without requiring user login or anonymous auth.
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidOptionalMapString(mapData, key, maxLen) {
+      return !(key in mapData) ||
+        (mapData[key] is string && mapData[key].size() <= maxLen);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidSyncDocument(docId) {
+      let data = request.resource.data;
+      return (
+        (docId == 'favorites' &&
+         hasOnlyAllowedFields(['items', 'updatedAt']) &&
+         hasRequiredFields(['items', 'updatedAt']) &&
+         data.items is list &&
+         data.items.size() <= 5000 &&
+         data.updatedAt is timestamp) ||
+        (docId == 'watch_history' &&
+         hasOnlyAllowedFields(['sessions', 'updatedAt']) &&
+         hasRequiredFields(['sessions', 'updatedAt']) &&
+         data.sessions is list &&
+         data.sessions.size() <= 5000 &&
+         data.updatedAt is timestamp) ||
+        (docId == 'preferences' &&
+         hasOnlyAllowedFields(['preferences', 'updatedAt']) &&
+         hasRequiredFields(['preferences', 'updatedAt']) &&
+         data.preferences is map &&
+         data.preferences.keys().size() <= 200 &&
+         data.updatedAt is timestamp)
+      );
+    }
+
+    function isValidUserSubcollectionDoc() {
+      return request.resource.data.keys().size() <= 100;
+    }
+
+    function isValidProviderType(providerType) {
+      return providerType is string &&
+        providerType in ['m3u', 'xtream', 'stalker', 'xmltv', 'custom'];
+    }
+
+    function isValidPairingFormData(formData) {
+      return formData is map &&
+        formData.keys().size() >= 1 &&
+        formData.keys().size() <= 15 &&
+        formData.keys().hasOnly([
+          'providerType',
+          'name',
+          'serverUrl',
+          'username',
+          'password',
+          'macAddress',
+          'xmltvUrl',
+          'notes'
+        ]) &&
+        (!('providerType' in formData) || isValidProviderType(formData.providerType)) &&
+        isValidOptionalMapString(formData, 'name', 200) &&
+        isValidOptionalMapString(formData, 'serverUrl', 2048) &&
+        isValidOptionalMapString(formData, 'xmltvUrl', 2048) &&
+        isValidOptionalMapString(formData, 'username', 200) &&
+        isValidOptionalMapString(formData, 'password', 500) &&
+        isValidOptionalMapString(formData, 'macAddress', 50) &&
+        isValidOptionalMapString(formData, 'notes', 2000);
+    }
+
+    function isValidPairingCreate(code) {
+      let data = request.resource.data;
+      return code.matches('^[A-Z0-9]{6}$') &&
+        hasOnlyAllowedFields([
+          'code',
+          'providerType',
+          'fieldDefs',
+          'formData',
+          'createdAt',
+          'expiresAt',
+          'status'
+        ]) &&
+        hasRequiredFields([
+          'code',
+          'providerType',
+          'fieldDefs',
+          'formData',
+          'createdAt',
+          'expiresAt',
+          'status'
+        ]) &&
+        data.code is string &&
+        data.code == code &&
+        isValidProviderType(data.providerType) &&
+        data.fieldDefs is list &&
+        data.fieldDefs.size() >= 1 &&
+        data.fieldDefs.size() <= 20 &&
+        data.formData == null &&
+        data.createdAt is timestamp &&
+        data.expiresAt is timestamp &&
+        data.expiresAt > request.time &&
+        data.expiresAt <= request.time + duration.value(10, 'm') &&
+        data.status == 'pending';
+    }
+
+    function isValidPairingUpdate(code) {
+      let data = request.resource.data;
+      return resource.data.status == 'pending' &&
+        resource.data.expiresAt > request.time &&
+        data.status == 'completed' &&
+        data.diff(resource.data).affectedKeys().hasOnly([
+          'formData',
+          'status',
+          'completedAt'
+        ]) &&
+        areImmutableFieldsUnchanged([
+          'code',
+          'providerType',
+          'fieldDefs',
+          'createdAt',
+          'expiresAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'code',
+          'providerType',
+          'fieldDefs',
+          'formData',
+          'createdAt',
+          'expiresAt',
+          'status',
+          'completedAt'
+        ]) &&
+        hasRequiredFields([
+          'code',
+          'providerType',
+          'fieldDefs',
+          'formData',
+          'createdAt',
+          'expiresAt',
+          'status',
+          'completedAt'
+        ]) &&
+        data.code == code &&
+        isValidPairingFormData(data.formData) &&
+        data.completedAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // User subscription state: owners can read their verified subscription,
+    // while client writes are strictly denied (server / Admin SDK only).
+    match /users/{userId}/subscription/{document=**} {
+      allow read: if isOwner(userId);
+      allow write: if false;
+    }
+
+    // Authenticated user cloud sync data (favorites, watch_history, preferences).
+    match /users/{userId}/sync/{docId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidSyncDocument(docId);
+      allow delete: if isOwner(userId);
+    }
+
+    // Other user-owned subcollections (e.g., profiles, preferences),
+    // excluding subscription and sync to prevent rule bypass.
+    match /users/{userId}/{subcollection}/{document=**} {
+      allow read: if isOwner(userId) && subcollection != 'subscription';
+      allow create, update: if isOwner(userId) &&
+        subcollection != 'subscription' &&
+        subcollection != 'sync' &&
+        isValidUserSubcollectionDoc();
+      allow delete: if isOwner(userId) &&
+        subcollection != 'subscription' &&
+        subcollection != 'sync';
+    }
+
+    // Ephemeral TV-to-phone pairing sessions (5-minute TTL).
+    // Phone browsers read/submit a specific known code via get/update without
+    // requiring user login; collection listing is explicitly disabled.
     match /pairings/{code} {
-      // Public read of unexpired pending pairings
-      allow read: if resource.data.expiresAt > request.time;
+      allow get: if resource.data.expiresAt > request.time;
+      allow list: if false;
 
-      // Allow creating a pending pairing with matching code and valid TTL
-      allow create: if request.resource.data.status == 'pending'
-        && request.resource.data.expiresAt > request.time
-        && request.resource.data.code == code;
+      allow create: if isValidPairingCreate(code);
+      allow update: if isValidPairingUpdate(code);
 
-      // Public phone submission completes the pending pairing with formData
-      allow update: if resource.data.status == 'pending'
-        && resource.data.expiresAt > request.time
-        && request.resource.data.status == 'completed';
+      // Completed or expired pairings can be cleaned up, and authenticated TV
+      // sessions can cancel their active pairing, while unauthenticated callers
+      // cannot wipe active pending pairings.
+      allow delete: if resource.data.status == 'completed' ||
+        resource.data.expiresAt <= request.time ||
+        isAuthenticated();
+    }
 
-      // TV app cleans up pairing on complete, cancel, or timeout
-      allow delete: if true;
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

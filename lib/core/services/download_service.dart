@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:get/get.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:stream_hub/core/logging/logging_service.dart';
 import 'package:stream_hub/core/media/enums/media_source_type.dart';
 import 'package:stream_hub/core/media/enums/stream_type.dart';
@@ -48,6 +49,7 @@ class DownloadService extends GetxService {
   final LoggingService? _logger;
   final HttpClient _httpClient;
   Directory _downloadsDirectory;
+  final bool _hasCustomDirectory;
   final int maxConcurrentDownloads;
 
   final Map<String, _ActiveDownload> _activeDownloads = {};
@@ -61,19 +63,27 @@ class DownloadService extends GetxService {
     this.maxConcurrentDownloads = 2,
   })  : _repository = repository,
         _logger = logger,
-        _httpClient = httpClient ?? createDohAwareHttpClient(),
+        _httpClient = httpClient ?? createDohAwareHttpClient(allowInsecureCerts: true),
+        _hasCustomDirectory = downloadsDirectory != null,
         _downloadsDirectory = downloadsDirectory ??
             Directory('${Directory.systemTemp.path}/stream_hub_downloads');
 
   @override
   void onInit() {
     super.onInit();
-    _initDirectory();
-    _resumeInterruptedDownloads();
+    unawaited(_initDirectory().then((_) => _resumeInterruptedDownloads()));
   }
 
   Future<void> _initDirectory() async {
     try {
+      if (!_hasCustomDirectory) {
+        try {
+          final docsDir = await getApplicationDocumentsDirectory();
+          _downloadsDirectory = Directory('${docsDir.path}/stream_hub_downloads');
+        } catch (_) {
+          // Headless / test environment without path_provider channel: keep temp fallback.
+        }
+      }
       if (!_downloadsDirectory.existsSync()) {
         _downloadsDirectory.createSync(recursive: true);
       }
@@ -130,7 +140,11 @@ class DownloadService extends GetxService {
     }
 
     final ext = preparedDownload.fileExtension ?? 'mp4';
-    final id = 'dl_${DateTime.now().millisecondsSinceEpoch}_${preparedDownload.session.mediaItemId}';
+    final safeItemId = preparedDownload.session.mediaItemId.replaceAll(
+      RegExp(r'[^A-Za-z0-9._-]'),
+      '_',
+    );
+    final id = 'dl_${DateTime.now().millisecondsSinceEpoch}_$safeItemId';
     final localPath = '${_downloadsDirectory.path}/$id.$ext';
 
     final item = DownloadItem(
@@ -382,11 +396,11 @@ class DownloadService extends GetxService {
     final active = _ActiveDownload(item.id);
     _activeDownloads[item.id] = active;
 
-    await _repository.saveDownload(
-      item.copyWith(status: DownloadStatus.downloading),
-    );
-
     try {
+      await _repository.saveDownload(
+        item.copyWith(status: DownloadStatus.downloading),
+      );
+
       final file = File(item.localFilePath);
       final existingBytes = await file.exists() ? await file.length() : 0;
 
@@ -403,6 +417,15 @@ class DownloadService extends GetxService {
           }
         });
       }
+      final cookies = item.metadata['cookies'];
+      if (cookies is Map && cookies.isNotEmpty) {
+        final cookieHeader = cookies.entries
+            .map((e) => '${e.key}=${e.value}')
+            .join('; ');
+        if (cookieHeader.isNotEmpty) {
+          request.headers.set(HttpHeaders.cookieHeader, cookieHeader);
+        }
+      }
 
       // Resume support via HTTP Range header
       if (existingBytes > 0) {
@@ -410,10 +433,24 @@ class DownloadService extends GetxService {
       }
 
       final response = await request.close();
-      if (active.isCancelled || active.isPaused) return;
+      if (active.isCancelled || active.isPaused) {
+        await response.drain<void>();
+        return;
+      }
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        await response.drain<void>();
+        throw HttpException(
+          'Download failed with HTTP ${response.statusCode}',
+          uri: uri,
+        );
+      }
+
+      final isPartial =
+          existingBytes > 0 && response.statusCode == HttpStatus.partialContent;
 
       var totalBytes = response.contentLength;
-      if (totalBytes != -1 && existingBytes > 0) {
+      if (totalBytes != -1 && isPartial) {
         totalBytes += existingBytes;
       } else if (totalBytes == -1 && item.totalBytes > 0) {
         totalBytes = item.totalBytes;
@@ -421,15 +458,11 @@ class DownloadService extends GetxService {
 
       // Append or create new file
       final sink = file.openWrite(
-        mode: (existingBytes > 0 && response.statusCode == HttpStatus.partialContent)
-            ? FileMode.append
-            : FileMode.write,
+        mode: isPartial ? FileMode.append : FileMode.write,
       );
       active.sink = sink;
 
-      var currentDownloaded = (response.statusCode == HttpStatus.partialContent)
-          ? existingBytes
-          : 0;
+      var currentDownloaded = isPartial ? existingBytes : 0;
 
       var lastReportTime = DateTime.now();
       var bytesSinceLastReport = 0;
@@ -448,7 +481,9 @@ class DownloadService extends GetxService {
 
         final now = DateTime.now();
         final elapsed = now.difference(lastReportTime);
-        if (elapsed.inMilliseconds >= 600) {
+        if (elapsed.inMilliseconds >= 600 &&
+            !active.isCancelled &&
+            !active.isPaused) {
           lastSpeed = (bytesSinceLastReport / (elapsed.inMilliseconds / 1000.0));
           final progress = totalBytes > 0
               ? (currentDownloaded / totalBytes).clamp(0.0, 1.0)

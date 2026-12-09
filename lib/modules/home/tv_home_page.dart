@@ -19,8 +19,7 @@ import '../../../shared/widgets/premium_media_card.dart';
 import '../../../shared/widgets/provider_selector_button.dart';
 import '../../../shared/widgets/tv_focusable.dart';
 import '../../../shared/widgets/tv_navigation_region.dart';
-import '../free_live_tv/controllers/free_live_tv_controller.dart';
-import '../live_tv/controllers/live_tv_controller.dart';
+import 'package:stream_hub/core/helpers/free_tv_navigation_helper.dart';
 import 'home_controller.dart';
 import '../../../core/streaming/vod/xtream_vod_info_service.dart';
 import '../../../shared/widgets/cached_home_image.dart';
@@ -141,29 +140,7 @@ class _TvHomePageState extends State<TvHomePage> {
     } else if (item.mediaType == MediaType.movie) {
       Get.toNamed(AppRoutes.movieDetails, arguments: item);
     } else if (item.mediaType == MediaType.channel) {
-      final provider = item.providerType.displayName.toLowerCase();
-      final isFreeLiveTv = provider.contains('freelivetv') ||
-          provider.contains('free_live_tv') ||
-          provider.contains('iptv-org') ||
-          item.providerId.toLowerCase().contains('freelivetv') ||
-          item.providerId.toLowerCase().contains('free_live_tv') ||
-          item.providerId.toLowerCase().contains('portal5458') ||
-          item.id.startsWith('free_tv_') ||
-          item.id.toLowerCase().contains('portal5458') ||
-          (item.metadata['source']?.toString().toLowerCase().contains('portal5458') ?? false) ||
-          (item.metadata['streamUrl']?.toString().toLowerCase().contains('portal5458') ?? false);
-
-      if (isFreeLiveTv) {
-        if (Get.isRegistered<LiveTVController>()) {
-          Get.find<LiveTVController>().stopInlinePlayer();
-        }
-        Get.toNamed(AppRoutes.freeLiveTV, arguments: {'channel': item});
-      } else {
-        if (Get.isRegistered<FreeLiveTvController>()) {
-          Get.find<FreeLiveTvController>().stopInlinePlayer();
-        }
-        Get.toNamed(AppRoutes.liveTV, arguments: {'channel': item});
-      }
+      FreeTvNavigationHelper.openChannel(item);
     } else {
       Duration? startPosition;
       if (Get.isRegistered<PlaybackRepository>()) {

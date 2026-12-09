@@ -63,7 +63,7 @@ class XtreamVodInfoService {
 
   XtreamVodInfoService({LoggingService? logger, HttpClient? client})
       : _logger = logger ?? LoggingService(),
-        _client = client ?? createDohAwareHttpClient();
+        _client = client ?? createDohAwareHttpClient(allowInsecureCerts: true);
 
   /// Synchronously checks if a poster is already cached in memory for [item].
   String? getCachedPoster(MediaItem item) {

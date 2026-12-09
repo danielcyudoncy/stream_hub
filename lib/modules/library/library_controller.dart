@@ -1,7 +1,12 @@
 import 'package:get/get.dart';
+import '../../../core/logging/logging_service.dart';
 import '../../../core/media/media_engine.dart';
 import '../../../core/media/media_library.dart';
+import '../../../core/media/enums/media_source_type.dart';
 import '../../../core/media/enums/media_type.dart';
+import '../../../core/media/repositories/playback_repository.dart';
+import '../../../core/repositories/download_repository.dart';
+import '../../../data/models/download_item.dart';
 import '../../../data/models/media_item.dart';
 import '../../../data/repositories/catalog_repository.dart';
 import '../../../data/repositories/history_repository.dart';
@@ -13,6 +18,9 @@ class LibraryController extends GetxController {
   final CatalogRepository catalogRepository;
   final HistoryRepository historyRepository;
   final FavoriteRepository favoriteRepository;
+  final PlaybackRepository? playbackRepository;
+  final DownloadRepository? downloadRepository;
+  final LoggingService? _logger;
 
   LibraryController({
     required this.mediaEngine,
@@ -20,7 +28,24 @@ class LibraryController extends GetxController {
     required this.catalogRepository,
     required this.historyRepository,
     required this.favoriteRepository,
-  });
+    PlaybackRepository? playbackRepository,
+    DownloadRepository? downloadRepository,
+    LoggingService? logger,
+  }) : playbackRepository =
+           playbackRepository ??
+           (Get.isRegistered<PlaybackRepository>()
+               ? Get.find<PlaybackRepository>()
+               : null),
+       downloadRepository =
+           downloadRepository ??
+           (Get.isRegistered<DownloadRepository>()
+               ? Get.find<DownloadRepository>()
+               : null),
+       _logger =
+           logger ??
+           (Get.isRegistered<LoggingService>()
+               ? Get.find<LoggingService>()
+               : null);
 
   final RxBool isLoading = true.obs;
   final RxInt movieCount = 0.obs;
@@ -45,6 +70,7 @@ class LibraryController extends GetxController {
     isLoading.value = true;
     try {
       final allItems = await catalogRepository.getAllItems();
+      final byId = {for (final item in allItems) item.id: item};
 
       final movieItems = allItems
           .where((item) => item.mediaType == MediaType.movie)
@@ -62,14 +88,49 @@ class LibraryController extends GetxController {
           ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)),
       );
 
+      final favItems = await favoriteRepository.getAll();
       favorites.assignAll(
-        allItems.where((item) => item.favorite).toList(),
+        favItems.isNotEmpty
+            ? favItems
+            : allItems.where((item) => item.favorite).toList(),
       );
 
-      continueWatching.assignAll(
-        allItems.toList()
-          ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)),
-      );
+      final cwItems = <MediaItem>[];
+      final sessions = await playbackRepository?.getAllWatchSessions() ?? const [];
+      for (final session in sessions) {
+        if (session.resumePosition > Duration.zero &&
+            session.completionPercentage < 0.95) {
+          final match = byId[session.itemId];
+          if (match != null) {
+            cwItems.add(match);
+          }
+        }
+      }
+      continueWatching.assignAll(cwItems);
+
+      final dlRecords = await downloadRepository?.getAllDownloads() ?? const [];
+      final completedDownloads = dlRecords
+          .where((d) => d.status == DownloadStatus.completed)
+          .map((d) {
+            final existing = byId[d.mediaItemId];
+            if (existing != null) return existing;
+            return MediaItem(
+              id: d.mediaItemId,
+              providerId: d.metadata['providerId']?.toString() ?? 'local_storage',
+              providerType: MediaSourceType.localPlaylist,
+              mediaType: d.mediaType == 'series'
+                  ? MediaType.series
+                  : MediaType.movie,
+              title: d.title,
+              poster: d.posterUrl,
+              createdAt: d.createdAt,
+              updatedAt: d.completedAt ?? d.createdAt,
+              metadata: {'localFilePath': d.localFilePath, 'isOffline': true},
+            );
+          })
+          .toList();
+      downloads.assignAll(completedDownloads);
+      downloadCount.value = downloads.length;
 
       movieCount.value = movies.length;
       seriesCount.value = series.length;
@@ -77,8 +138,13 @@ class LibraryController extends GetxController {
 
       final historyItems = await historyRepository.getRecent(limit: 20);
       history.assignAll(historyItems);
-    } catch (e) {
-      // Log error
+    } catch (e, st) {
+      _logger?.error(
+        'Failed to load library data',
+        tag: 'LibraryController',
+        error: e,
+        stackTrace: st,
+      );
     } finally {
       isLoading.value = false;
     }
@@ -95,6 +161,7 @@ class LibraryController extends GetxController {
       favorites.add(updatedItem);
       await favoriteRepository.add(updatedItem);
     }
+    favoriteCount.value = favorites.length;
   }
 
   @override

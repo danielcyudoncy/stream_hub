@@ -40,10 +40,16 @@ app.*.symbols
 # Obfuscation related
 app.*.map.json
 
-# Android Studio will place build artifacts here
+# Android Studio / Gradle build artifacts
 /android/app/debug
 /android/app/profile
 /android/app/release
+android/build/
+packages/*/android/build/
+packages/*/android/.gradle/
+*.apk
+*.bak
+flutter_*.log
 
 # iOS
 ios/Pods/
@@ -67,11 +73,19 @@ web/pair.html
 # Credentials and keys
 .env
 .env.*
+dart_defines.json
 *.secret
 *.pem
 *.p12
 *.key
+*.jks
+*.keystore
 android/local.properties
+android/key.properties
+
+# Cloud Functions
+functions/node_modules/
+functions/lib/
 
 # OS generated
 .DS_Store

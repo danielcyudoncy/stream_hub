@@ -225,7 +225,7 @@ class StreamAnalyzer {
     required Map<String, String> headers,
     required Duration timeout,
   }) async {
-    final client = createDohAwareHttpClient();
+    final client = createDohAwareHttpClient(allowInsecureCerts: true);
     try {
       client.connectionTimeout = timeout;
       final request = await client

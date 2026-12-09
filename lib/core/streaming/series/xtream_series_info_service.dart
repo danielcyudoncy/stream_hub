@@ -108,7 +108,7 @@ class XtreamSeriesInfoService {
 
   XtreamSeriesInfoService({LoggingService? logger, HttpClient? client})
     : _logger = logger ?? LoggingService(),
-      _client = client ?? createDohAwareHttpClient();
+      _client = client ?? createDohAwareHttpClient(allowInsecureCerts: true);
 
   /// Strips endpoint paths like `get.php` or `player_api.php` and any query
   /// parameters to return the clean root origin and panel base path.

@@ -11,15 +11,18 @@ import '../controllers/free_live_tv_controller.dart';
 class FreeLiveTvBinding extends Bindings {
   @override
   void dependencies() {
+    final customSource = FreeTvSources.customPortal;
     Get.lazyPut<FreeTvService>(
       () => FreeTvService(
         builder: FreeTvCatalogBuilder(
-          m3uRemoteDataSource: CustomM3uFreeTvRemoteDataSource(
-            source: FreeTvSources.portal5458,
-            logger: Get.isRegistered<LoggingService>()
-                ? Get.find<LoggingService>()
-                : null,
-          ),
+          m3uRemoteDataSource: customSource != null
+              ? CustomM3uFreeTvRemoteDataSource(
+                  source: customSource,
+                  logger: Get.isRegistered<LoggingService>()
+                      ? Get.find<LoggingService>()
+                      : null,
+                )
+              : null,
           logger: Get.isRegistered<LoggingService>()
               ? Get.find<LoggingService>()
               : null,

@@ -439,14 +439,41 @@ class XMLTVParser {
   }
 
   DateTime? _parseXmltvDateTime(String? value) {
-    if (value == null || value.isEmpty) return null;
+    if (value == null) return null;
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return null;
 
-    try {
-      final clean = value.replaceAll(RegExp(r'[+-]\d{4}$'), '');
-      return DateTime.parse(clean);
-    } on FormatException {
-      _logger.warning('Failed to parse XMLTV datetime: $value', tag: 'XMLTVParser');
-      return null;
+    // Standard XMLTV format: YYYYMMDDhhmmss [+/-hhmm] (seconds optional)
+    final xmltvMatch = RegExp(
+      r'^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?(?:\s*([+-]\d{2}:?\d{2}|Z))?$',
+    ).firstMatch(trimmed);
+
+    if (xmltvMatch != null) {
+      final year = int.parse(xmltvMatch.group(1)!);
+      final month = int.parse(xmltvMatch.group(2)!);
+      final day = int.parse(xmltvMatch.group(3)!);
+      final hour = int.parse(xmltvMatch.group(4)!);
+      final minute = int.parse(xmltvMatch.group(5)!);
+      final second = int.parse(xmltvMatch.group(6) ?? '0');
+      final tz = xmltvMatch.group(7);
+
+      if (tz == null || tz == 'Z' || tz == '+0000' || tz == '+00:00') {
+        return DateTime.utc(year, month, day, hour, minute, second);
+      }
+
+      final normalizedTz = tz.replaceAll(':', '');
+      final sign = normalizedTz.startsWith('-') ? -1 : 1;
+      final offsetHours = int.parse(normalizedTz.substring(1, 3));
+      final offsetMinutes = int.parse(normalizedTz.substring(3, 5));
+      final offset = Duration(hours: offsetHours, minutes: offsetMinutes) * sign;
+      // Convert local-with-offset wall clock to UTC by subtracting the offset.
+      return DateTime.utc(year, month, day, hour, minute, second).subtract(offset);
     }
+
+    final iso = DateTime.tryParse(trimmed);
+    if (iso != null) return iso;
+
+    _logger.warning('Failed to parse XMLTV datetime: $value', tag: 'XMLTVParser');
+    return null;
   }
 }

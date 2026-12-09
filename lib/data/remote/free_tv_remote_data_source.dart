@@ -134,6 +134,7 @@ class DearbulutFreeTvRemoteDataSource implements FreeTvRemoteDataSource {
 
     final response = await request.close().timeout(timeout);
     if (response.statusCode != HttpStatus.ok) {
+      await response.drain<void>();
       throw HttpException(
         'HTTP ${response.statusCode} while fetching $url',
         uri: uri,
@@ -146,8 +147,8 @@ class DearbulutFreeTvRemoteDataSource implements FreeTvRemoteDataSource {
     }
     final rawBytes = builder.takeBytes();
 
-    final isGz = url.endsWith('.gz') ||
-        (rawBytes.length >= 2 && rawBytes[0] == 0x1f && rawBytes[1] == 0x8b);
+    final isGz =
+        rawBytes.length >= 2 && rawBytes[0] == 0x1f && rawBytes[1] == 0x8b;
 
     final decompressedBytes = isGz ? gzip.decode(rawBytes) : rawBytes;
     final decodedText = utf8.decode(decompressedBytes, allowMalformed: true);

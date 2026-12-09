@@ -179,22 +179,20 @@ abstract final class FreeTvSources {
     categoryName: 'Documentary',
   );
 
-  // --- Bundled provider playlists ---
+  // --- Optional build-time custom provider playlists ---
 
-  /// A bundled Xtream portal treated as a global provider feed.
-  ///
-  /// `get.php?type=m3u_plus` returns HTTP 404 on this host, so ingestion falls
-  /// back to the Xtream Codes API (`player_api.php`). Stream URLs require the
-  /// portal origin as `Referer` plus a portal-conformant User-Agent; the data
-  /// source attaches both to each channel's [FreeTvStream] so the Stream Engine
-  /// injects them during playback.
-  static const FreeTvSource portal5458 = FreeTvSource(
-    id: 'portal5458',
-    name: 'Portal 5458',
-    url:
-        'http://portal5458.com:8080/player_api.php?username=spehar6&password=2934778645',
-    kind: FreeTvSourceKind.global,
-  );
+  static const String _envPortalUrl = String.fromEnvironment('FREE_TV_PORTAL_URL');
+
+  /// Optional custom Free TV playlist configured via `--dart-define=FREE_TV_PORTAL_URL=...`.
+  /// Returns `null` when not configured so no hardcoded provider credentials ship in the binary.
+  static FreeTvSource? get customPortal => _envPortalUrl.isEmpty
+      ? null
+      : const FreeTvSource(
+          id: 'custom_portal',
+          name: 'Custom Free TV',
+          url: _envPortalUrl,
+          kind: FreeTvSourceKind.global,
+        );
 
   /// Every source used to build the unified catalog.
   static const List<FreeTvSource> all = [
@@ -213,7 +211,6 @@ abstract final class FreeTvSources {
     entertainment,
     kids,
     documentary,
-    portal5458,
   ];
 
   /// Country sources surfaced as dedicated country sections in the UI.
@@ -238,7 +235,7 @@ abstract final class FreeTvSources {
     documentary,
   ];
 
-  /// Bundled provider playlists (e.g. Xtream portals) surfaced as their own
-  /// provider group in the UI.
-  static const List<FreeTvSource> providers = [portal5458];
+  /// Optional custom provider playlists configured at build time.
+  static List<FreeTvSource> get providers =>
+      customPortal != null ? [customPortal!] : const [];
 }

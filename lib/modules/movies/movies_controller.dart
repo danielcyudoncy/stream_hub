@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../core/media/enums/media_type.dart';
@@ -80,13 +81,16 @@ class MoviesController extends GetxController {
       <String, PlaybackSessionModel>{}.obs;
   final RxSet<String> completedIds = <String>{}.obs;
 
+  Worker? _activeProviderWorker;
+  StreamSubscription? _moviesSubscription;
+
   @override
   void onInit() {
     super.onInit();
     if (Get.isRegistered<ProviderRepository>()) {
       final providerRepo = Get.find<ProviderRepository>();
       selectedProvider.value = providerRepo.activeProviderId.value;
-      ever(providerRepo.activeProviderId, (id) {
+      _activeProviderWorker = ever(providerRepo.activeProviderId, (id) {
         if (selectedProvider.value != id) {
           selectedProvider.value = id;
           _applyProviderFilter();
@@ -94,7 +98,7 @@ class MoviesController extends GetxController {
       });
     }
     _loadMovies();
-    mediaLibrary.moviesStream.listen((items) {
+    _moviesSubscription = mediaLibrary.moviesStream.listen((items) {
       if (items.isNotEmpty) {
         final sorted = items.toList()
           ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
@@ -104,6 +108,15 @@ class MoviesController extends GetxController {
         _applyProviderFilter();
       }
     });
+  }
+
+  @override
+  void onClose() {
+    _activeProviderWorker?.dispose();
+    _activeProviderWorker = null;
+    _moviesSubscription?.cancel();
+    _moviesSubscription = null;
+    super.onClose();
   }
 
   Future<void> reloadMovies() => _loadMovies();

@@ -461,7 +461,7 @@ class M3UMediaSource implements MediaSource, AccountMetadataProvider {
     String username,
     String password,
   ) async {
-    final client = createDohAwareHttpClient();
+    final client = createDohAwareHttpClient(allowInsecureCerts: true);
     try {
       final uri = origin.replace(
         path: '/player_api.php',

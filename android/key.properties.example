@@ -1,0 +1,7 @@
+# Copy this file to android/key.properties (gitignored) and fill in your
+# Android release keystore values before running `flutter build apk --release`
+# or `flutter build appbundle --release`.
+storePassword=CHANGE_ME
+keyPassword=CHANGE_ME
+keyAlias=upload
+storeFile=upload-keystore.jks

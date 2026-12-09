@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../logging/logging_service.dart';
@@ -8,88 +10,101 @@ import '../logging/logging_service.dart';
 /// screen timeout does not interrupt playback. Delegates to [WakelockPlus],
 /// which handles Android, iOS, macOS, Windows, Linux and web.
 ///
-/// The service is reference-counted so that several simultaneously active
-/// players (movie + mini-player, picture-in-picture, etc.) can each request
-/// the wake lock without one teardown releasing it while another is still
-/// playing.
-///
-/// The service intentionally surfaces every platform failure through the
-/// [LoggingService] so that the failing stage is identifiable in diagnostics
-/// — silently swallowing errors was the root cause of the screen-turns-off
-/// during movie playback bug. Callers should consult [isActive] after
-/// [acquire] to confirm the lock actually engaged.
+/// Supports both explicit counting claims ([acquire]/[release]) and idempotent
+/// keyed claims ([setEnabled] with an `owner`), and serializes platform calls so
+/// overlapping transitions cannot leave the OS wake lock in the wrong state.
 class ScreenAwakeService {
   ScreenAwakeService({LoggingService? logger}) : _logger = logger;
 
   final LoggingService? _logger;
 
-  int _refCount = 0;
+  int _anonymousRefCount = 0;
+  final Set<String> _keyedOwners = <String>{};
+  Future<void> _syncChain = Future<void>.value();
   bool _wakelockActive = false;
   bool _lastAcquireFailed = false;
 
-  /// Whether the wake lock is currently held at the OS level. Independent of
-  /// the reference count, which may temporarily drop to zero while another
-  /// caller still owns a logical claim that is being released.
+  int get _totalClaims => _anonymousRefCount + _keyedOwners.length;
+
+  /// Whether the wake lock is currently held at the OS level.
   bool get isActive => _wakelockActive;
 
   /// The most recent attempt to engage the wake lock failed. Resets on the
   /// next successful acquire or release.
   bool get lastAcquireFailed => _lastAcquireFailed;
 
-  /// Increments the reference count and, on the first claim, enables the
-  /// OS wake lock. Returns `true` when the wake lock is guaranteed active
-  /// after this call; `false` when the platform rejected the request (and
-  /// the caller should fall back to a widget-level keep-screen-on).
-  Future<bool> acquire({String? owner}) async {
-    _refCount++;
-    if (_refCount == 1) {
-      final ok = await _enablePlatformWakelock(owner: owner);
-      _wakelockActive = ok;
-      _lastAcquireFailed = !ok;
-      return ok;
-    }
-    return _wakelockActive;
+  /// Synchronizes the platform wake lock with [_totalClaims] sequentially so
+  /// concurrent acquire/release transitions cannot reorder on the MethodChannel.
+  Future<bool> _syncPlatform({String? owner}) {
+    final completer = Completer<bool>();
+    _syncChain = _syncChain.catchError((_) {}).then((_) async {
+      final wantActive = _totalClaims > 0;
+      if (wantActive == _wakelockActive) {
+        if (wantActive) _lastAcquireFailed = false;
+        if (!completer.isCompleted) completer.complete(_wakelockActive);
+        return;
+      }
+      if (wantActive) {
+        final ok = await _enablePlatformWakelock(owner: owner);
+        _wakelockActive = ok;
+        _lastAcquireFailed = !ok;
+        if (!completer.isCompleted) completer.complete(ok);
+      } else {
+        await _disablePlatformWakelock(owner: owner);
+        _wakelockActive = false;
+        _lastAcquireFailed = false;
+        if (!completer.isCompleted) completer.complete(false);
+      }
+    });
+    return completer.future;
   }
 
-  /// Decrements the reference count and, when it reaches zero, releases
-  /// the OS wake lock. Safe to call more times than [acquire] — extra
-  /// decrements are ignored and logged.
-  Future<void> release({String? owner}) async {
-    if (_refCount <= 0) {
+  /// Increments the counting reference count and engages the OS wake lock if
+  /// not already active. Returns `true` when the wake lock is active after
+  /// synchronization completes.
+  Future<bool> acquire({String? owner}) {
+    _anonymousRefCount++;
+    return _syncPlatform(owner: owner);
+  }
+
+  /// Decrements the counting reference count and, when total claims reach
+  /// zero, releases the OS wake lock.
+  Future<void> release({String? owner}) {
+    if (_anonymousRefCount <= 0) {
       _logger?.warning(
         'release() called with no outstanding acquire() (owner=$owner)',
         tag: 'ScreenAwake',
       );
-      _refCount = 0;
-      return;
+      _anonymousRefCount = 0;
+      return _syncPlatform(owner: owner).then((_) {});
     }
-    _refCount--;
-    if (_refCount == 0) {
-      await _disablePlatformWakelock(owner: owner);
-      _wakelockActive = false;
-    }
+    _anonymousRefCount--;
+    return _syncPlatform(owner: owner).then((_) {});
   }
 
-  /// Convenience for callers that want to drive the lock from a single
-  /// boolean (e.g. "should we be keeping the screen on right now?").
-  /// Maintains an internal reference count so callers do not need to track
-  /// their own paired acquire/release calls.
-  Future<void> setEnabled(bool enabled, {String? owner}) async {
-    final delta = enabled ? 1 : -1;
-    if (delta == 1) {
-      await acquire(owner: owner);
-    } else if (delta == -1) {
-      await release(owner: owner);
+  /// Idempotently sets whether [owner] holds an active screen-awake claim.
+  ///
+  /// Repeated calls with the same [owner] and state are no-ops, preventing
+  /// state-machine churn (e.g. multiple stopped/error/idle events from one
+  /// player) from dragging down another active player's wake lock.
+  Future<bool> setEnabled(bool enabled, {String? owner}) {
+    if (owner == null || owner.isEmpty) {
+      return enabled
+          ? acquire(owner: owner)
+          : release(owner: owner).then((_) => _wakelockActive);
     }
+    if (enabled) {
+      _keyedOwners.add(owner);
+    } else {
+      _keyedOwners.remove(owner);
+    }
+    return _syncPlatform(owner: owner);
   }
 
   /// Prevents the screen from timing out while the player is active.
-  /// Kept for backwards compatibility with code paths that expected the
-  /// original fire-and-forget API; new code should prefer [acquire].
   Future<bool> keepScreenOn({String? owner}) => acquire(owner: owner);
 
-  /// Restores default screen timeout behavior. Kept for backwards
-  /// compatibility — new code should prefer [release].
+  /// Restores default screen timeout behavior.
   Future<void> allowScreenOff({String? owner}) => release(owner: owner);
 
   Future<bool> _enablePlatformWakelock({String? owner}) async {

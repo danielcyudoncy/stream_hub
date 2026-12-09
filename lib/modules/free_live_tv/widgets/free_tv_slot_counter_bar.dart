@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:stream_hub/core/routes/app_routes.dart';
@@ -106,41 +107,43 @@ class FreeTvSlotCounterBar extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: AppSpacing.xs),
-              TvFocusable(
-                onTap: () {
-                  slotService.simulateFreeTier.value = true;
-                },
-                borderRadius: AppRadius.pill,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.15),
-                    borderRadius: AppRadius.pill,
-                    border: Border.all(
-                      color: Colors.white30,
+              if (kDebugMode) ...[
+                const SizedBox(width: AppSpacing.xs),
+                TvFocusable(
+                  onTap: () {
+                    slotService.simulateFreeTier.value = true;
+                  },
+                  borderRadius: AppRadius.pill,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.15),
+                      borderRadius: AppRadius.pill,
+                      border: Border.all(
+                        color: Colors.white30,
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.science_rounded, size: 13, color: Colors.white),
+                        SizedBox(width: 4),
+                        Text(
+                          'Test Free Mode',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.science_rounded, size: 13, color: Colors.white),
-                      SizedBox(width: 4),
-                      Text(
-                        'Test Free Mode',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
-              ),
+              ],
             ],
           ),
           const SizedBox(height: 4),
@@ -338,7 +341,7 @@ class FreeTvSlotCounterBar extends StatelessWidget {
                       ),
                     ),
                   ),
-                if (slotService.simulateFreeTier.value)
+                if (kDebugMode && slotService.simulateFreeTier.value)
                   TvFocusable(
                     onTap: () {
                       slotService.simulateFreeTier.value = false;

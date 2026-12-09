@@ -41,7 +41,7 @@ class CustomM3uFreeTvRemoteDataSource implements FreeTvM3uRemoteDataSource {
     M3UParser? parser,
     FreeTvM3uNormalizer? normalizer,
     required this.source,
-  })  : _httpClient = httpClient ?? createDohAwareHttpClient(),
+  })  : _httpClient = httpClient ?? createDohAwareHttpClient(allowInsecureCerts: true),
         _logger = logger ?? LoggingService(),
         _parser = parser ?? M3UParser(),
         _normalizer = normalizer ?? FreeTvM3uNormalizer();

@@ -132,7 +132,7 @@ class StalkerPortalClient {
        _serial = serial,
        _token = token,
        _logger = logger ?? LoggingService(),
-       _httpClient = httpClient ?? createDohAwareHttpClient(),
+       _httpClient = httpClient ?? createDohAwareHttpClient(allowInsecureCerts: true),
        _retryBaseDelay = retryBaseDelay;
 
   String? get token => _token;

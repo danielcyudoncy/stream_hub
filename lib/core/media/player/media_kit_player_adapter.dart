@@ -40,6 +40,7 @@ class MediaKitPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
   PlayerQuality _currentQuality = PlayerQuality.auto;
 
   StreamSubscription<Duration>? _positionSub;
+  StreamSubscription<Duration>? _durationSub;
   StreamSubscription<Duration>? _bufferSub;
   StreamSubscription<double>? _volumeSub;
   StreamSubscription<bool>? _playingSub;
@@ -190,11 +191,18 @@ class MediaKitPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
 
   void _bindStreams() {
     _positionSub = _player!.stream.position.listen((pos) {
+      if (_disposed) return;
       _currentPosition = pos;
       _positionController.add(pos);
     });
 
+    _durationSub = _player!.stream.duration.listen((dur) {
+      if (_disposed) return;
+      _currentDuration = dur;
+    });
+
     _bufferSub = _player!.stream.buffer.listen((buf) {
+      if (_disposed) return;
       _currentBuffer = buf;
       _bufferController.add(buf);
     });
@@ -328,6 +336,7 @@ class MediaKitPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
       await PlaybackLifecycleGuard.unregisterMediaKitHandle(registeredHandle);
     }
     await _positionSub?.cancel();
+    await _durationSub?.cancel();
     await _bufferSub?.cancel();
     await _volumeSub?.cancel();
     await _playingSub?.cancel();
@@ -339,6 +348,7 @@ class MediaKitPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
     await _errorSub?.cancel();
     await _videoParamsSub?.cancel();
     await _player?.dispose();
+    _aspectRatioNotifier.dispose();
     await _stateController.close();
     await _positionController.close();
     await _bufferController.close();

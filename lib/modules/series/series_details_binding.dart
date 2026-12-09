@@ -1,6 +1,7 @@
 import 'package:get/get.dart';
 import 'package:stream_hub/core/logging/logging_service.dart';
 import 'package:stream_hub/core/media/repositories/playback_repository.dart';
+import 'package:stream_hub/core/streaming/series/stalker_series_info_service.dart';
 import 'package:stream_hub/core/streaming/series/xtream_series_info_service.dart';
 import 'package:stream_hub/core/streaming/session/session_manager.dart';
 import 'package:stream_hub/core/streaming/repositories/stream_repository.dart';
@@ -18,6 +19,9 @@ class SeriesDetailsBinding extends Bindings {
         providerRepository: Get.find<ProviderRepository>(),
         catalogRepository: Get.find<CatalogRepository>(),
         seriesInfoService: Get.find<XtreamSeriesInfoService>(),
+        stalkerSeriesInfoService: Get.isRegistered<StalkerSeriesInfoService>()
+            ? Get.find<StalkerSeriesInfoService>()
+            : null,
         favoriteRepository: Get.isRegistered<FavoriteRepository>()
             ? Get.find<FavoriteRepository>()
             : null,

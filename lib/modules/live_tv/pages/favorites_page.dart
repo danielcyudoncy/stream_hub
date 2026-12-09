@@ -5,8 +5,7 @@ import '../../../core/utils/responsive_helper.dart';
 
 import '../../../data/models/media_item.dart';
 import '../controllers/favorites_controller.dart';
-import '../controllers/live_tv_controller.dart';
-import '../../free_live_tv/controllers/free_live_tv_controller.dart';
+import 'package:stream_hub/core/helpers/free_tv_navigation_helper.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../shared/widgets/app_scaffold.dart';
 import '../../../shared/widgets/channel_card.dart';
@@ -178,30 +177,6 @@ class _FavoritesPageState extends State<FavoritesPage> {
   }
 
   void _openChannel(MediaItem item) {
-    final provider = item.providerType.displayName.toLowerCase();
-    final isFreeLiveTv = provider.contains('freelivetv') ||
-        provider.contains('free_live_tv') ||
-        provider.contains('iptv-org') ||
-        item.providerId.toLowerCase().contains('freelivetv') ||
-        item.providerId.toLowerCase().contains('free_live_tv') ||
-        item.id.startsWith('free_tv_');
-
-    if (isFreeLiveTv) {
-      if (Get.isRegistered<LiveTVController>()) {
-        Get.find<LiveTVController>().stopInlinePlayer();
-      }
-      Get.toNamed(
-        AppRoutes.freeLiveTV,
-        arguments: {'channel': item},
-      );
-    } else {
-      if (Get.isRegistered<FreeLiveTvController>()) {
-        Get.find<FreeLiveTvController>().stopInlinePlayer();
-      }
-      Get.toNamed(
-        AppRoutes.liveTV,
-        arguments: {'channel': item},
-      );
-    }
+    FreeTvNavigationHelper.openChannel(item);
   }
 }

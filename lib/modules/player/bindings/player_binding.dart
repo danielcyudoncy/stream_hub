@@ -1,6 +1,7 @@
 import 'package:get/get.dart';
 import 'package:stream_hub/core/logging/logging_service.dart';
 import 'package:stream_hub/core/media/repositories/playback_repository.dart';
+import 'package:stream_hub/core/streaming/models/playable_session.dart';
 import 'package:stream_hub/core/streaming/repositories/stream_repository.dart';
 import 'package:stream_hub/data/models/media_item.dart';
 import 'package:stream_hub/data/repositories/catalog_repository.dart';
@@ -26,6 +27,9 @@ class PlayerBinding extends Bindings {
       final currentId = args?['currentId']?.toString();
       final itemId = args?['itemId']?.toString();
       final streamUrl = args?['streamUrl']?.toString();
+      final session = args?['session'] is PlayableSession
+          ? args!['session'] as PlayableSession
+          : null;
       final resumePosition = args?['resumePosition'] is Duration
           ? args!['resumePosition'] as Duration
           : null;
@@ -41,6 +45,7 @@ class PlayerBinding extends Bindings {
         resumePosition: resumePosition,
         pendingItems: items.cast<MediaItem>(),
         pendingCurrentId: currentId,
+        pendingSession: session,
         streamRepository: Get.find<StreamRepository>(),
         historyRepository: Get.isRegistered<HistoryRepository>()
             ? Get.find<HistoryRepository>()

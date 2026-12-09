@@ -14,8 +14,7 @@ import '../../../shared/widgets/app_scaffold.dart';
 import '../../../shared/widgets/premium_media_card.dart';
 import '../../../shared/widgets/tv_focusable.dart';
 import '../../../core/helpers/platform_helper.dart';
-import '../free_live_tv/controllers/free_live_tv_controller.dart';
-import '../live_tv/controllers/live_tv_controller.dart';
+import 'package:stream_hub/core/helpers/free_tv_navigation_helper.dart';
 import 'home_controller.dart';
 import 'tv_home_page.dart';
 import 'widgets/home_content_rail.dart';
@@ -499,36 +498,7 @@ class HomePage extends GetView<HomeController> {
   }
 
   void _playChannel(MediaItem item) {
-    final provider = item.providerType.displayName.toLowerCase();
-    final isFreeLiveTv =
-        provider.contains('freelivetv') ||
-        provider.contains('free_live_tv') ||
-        provider.contains('iptv-org') ||
-        item.providerId.toLowerCase().contains('freelivetv') ||
-        item.providerId.toLowerCase().contains('free_live_tv') ||
-        item.providerId.toLowerCase().contains('portal5458') ||
-        item.id.startsWith('free_tv_') ||
-        item.id.toLowerCase().contains('portal5458') ||
-        (item.metadata['source']?.toString().toLowerCase().contains(
-              'portal5458',
-            ) ??
-            false) ||
-        (item.metadata['streamUrl']?.toString().toLowerCase().contains(
-              'portal5458',
-            ) ??
-            false);
-
-    if (isFreeLiveTv) {
-      if (Get.isRegistered<LiveTVController>()) {
-        Get.find<LiveTVController>().stopInlinePlayer();
-      }
-      Get.toNamed(AppRoutes.freeLiveTV, arguments: {'channel': item});
-    } else {
-      if (Get.isRegistered<FreeLiveTvController>()) {
-        Get.find<FreeLiveTvController>().stopInlinePlayer();
-      }
-      Get.toNamed(AppRoutes.liveTV, arguments: {'channel': item});
-    }
+    FreeTvNavigationHelper.openChannel(item);
   }
 
   Future<void> _resumeContinueWatching(MediaItem item) async {

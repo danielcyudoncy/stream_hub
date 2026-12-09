@@ -52,7 +52,7 @@ class XtreamMediaSource implements MediaSource, AccountMetadataProvider {
   final int _maxRetries;
   final Duration _retryDelay;
   final LoggingService _logger;
-  final HttpClient _client = createDohAwareHttpClient();
+  final HttpClient _client = createDohAwareHttpClient(allowInsecureCerts: true);
 
   MediaSourceState _state = MediaSourceState.created;
 

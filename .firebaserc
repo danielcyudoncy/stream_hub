@@ -1,1 +1,5 @@
-{"projects":{"default":"stream-hub-fecfa"}}
+{
+  "projects": {
+    "default": "stream-hub-fecfa"
+  }
+}

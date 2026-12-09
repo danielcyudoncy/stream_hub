@@ -162,11 +162,13 @@ class PlaybackEngine {
     if (allowEngineFallback &&
         settings.preferredPlayer == PlaybackEnginePreference.auto) {
       if (await HardwareDetector.isUnisocOrMali()) {
+        final previous = _adapter;
         _adapter = PlayerAdapterFactory.create(
           PlaybackEngineKind.nativeActivity,
           logger: logger,
           hardwareDecode: settings.hardwareDecode,
         );
+        await previous.dispose();
         _engineKind = PlaybackEngineKind.nativeActivity;
         engineKindRx.value = PlaybackEngineKind.nativeActivity;
       }
@@ -369,10 +371,12 @@ class PlaybackEngine {
     if (_state == PlaybackState.paused) {
       await adapter.resume();
       _setState(PlaybackState.playing);
-      _publishEvent(PlaybackResumedEvent(
-        sessionId: _currentSession!.id,
-        occurredAt: DateTime.now(),
-      ));
+      if (_currentSession != null) {
+        _publishEvent(PlaybackResumedEvent(
+          sessionId: _currentSession!.id,
+          occurredAt: DateTime.now(),
+        ));
+      }
       _resumeAnalytics();
     } else if (_state == PlaybackState.stopped ||
         _state == PlaybackState.idle ||
@@ -387,11 +391,13 @@ class PlaybackEngine {
     if (_state == PlaybackState.playing) {
       await adapter.pause();
       _setState(PlaybackState.paused);
-      _publishEvent(PlaybackPausedEvent(
-        sessionId: _currentSession!.id,
-        position: adapter.position,
-        occurredAt: DateTime.now(),
-      ));
+      if (_currentSession != null) {
+        _publishEvent(PlaybackPausedEvent(
+          sessionId: _currentSession!.id,
+          position: adapter.position,
+          occurredAt: DateTime.now(),
+        ));
+      }
       _pauseAnalytics();
       logger.info('Playback paused', tag: 'PlaybackEngine');
     }
@@ -461,12 +467,13 @@ class PlaybackEngine {
   }
 
   Future<void> next() async {
-    if (_currentSession == null) return;
+    final session = _currentSession;
+    if (session == null) return;
     _analytics?.channelChanges = _analytics!.channelChanges + 1;
     await stop();
     _publishEvent(PlaybackCompletedEvent(
-      sessionId: _currentSession!.id,
-      itemId: _currentSession!.mediaItem.id,
+      sessionId: session.id,
+      itemId: session.mediaItem.id,
       occurredAt: DateTime.now(),
     ));
   }
@@ -788,6 +795,7 @@ class PlaybackEngine {
         tag: 'PlaybackEngine',
       );
       await _swapAdapter(candidate);
+      if (_disposed) return false;
       final rawSession = _currentPlayableSession;
       final currentSession = _currentSession;
       try {
@@ -796,6 +804,12 @@ class PlaybackEngine {
         } else if (currentSession != null) {
           await _adapter.load(currentSession);
         }
+        if (_disposed) return false;
+        await _adapter.play();
+        if (_disposed) return false;
+        _setState(PlaybackState.playing);
+        _startAnalytics();
+        _startBufferMonitoring();
         return true;
       } catch (e, st) {
         logger.warning(
@@ -969,9 +983,11 @@ class PlaybackEngine {
   void _startAnalytics() {
     _analyticsTimer?.cancel();
     _analyticsTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      final analytics = _analytics;
+      if (_disposed || analytics == null) return;
       if (_state == PlaybackState.playing && _currentSession != null) {
-        _analytics = _analytics!.copyWith(
-          totalWatchTime: _analytics!.totalWatchTime + const Duration(seconds: 30),
+        _analytics = analytics.copyWith(
+          totalWatchTime: analytics.totalWatchTime + const Duration(seconds: 30),
         );
       }
     });
@@ -1004,6 +1020,7 @@ class PlaybackEngine {
   void _startBufferMonitoring() {
     _bufferTimer?.cancel();
     _bufferTimer = Timer.periodic(const Duration(seconds: 5), (_) async {
+      if (_disposed) return;
       if (_state != PlaybackState.playing && _state != PlaybackState.buffering) {
         return;
       }
@@ -1038,8 +1055,8 @@ class PlaybackEngine {
               'for $_silentVideoSeconds s; switching engine',
               tag: 'PlaybackEngine',
             );
-            if (await _tryEngineFallback() && _currentSession != null) {
-              await loadSession(_currentSession!);
+            if (await _tryEngineFallback()) {
+              _silentVideoSeconds = 0;
             }
           }
         } else {
@@ -1061,12 +1078,14 @@ class PlaybackEngine {
     _bufferTimer = null;
     _analyticsTimer?.cancel();
     _analyticsTimer = null;
-    _stateListeners.clear();
-    _positionListeners.clear();
-    _bufferListeners.clear();
-    _eventListeners.clear();
     _currentSession = null;
+    _currentPlayableSession = null;
     sessionRx.value = null;
+    positionRx.value = Duration.zero;
+    durationRx.value = Duration.zero;
+    bufferRx.value = Duration.zero;
+    subtitleTextRx.value = '';
+    _silentVideoSeconds = 0;
     _analytics = null;
     _initialized = false;
     _setState(PlaybackState.idle);

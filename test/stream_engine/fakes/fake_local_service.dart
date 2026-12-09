@@ -6,6 +6,13 @@ class FakeLocalService extends ProviderSessionLocalService {
   final Map<String, ProviderSessionCacheModel> store = {};
 
   @override
+  Future<void> init() async {}
+
+  @override
+  Future<List<int>> getOrCreateEncryptionKey() async =>
+      List<int>.filled(32, 7);
+
+  @override
   Future<void> save(ProviderSessionCacheModel model) async {
     store[model.providerId] = model;
   }
