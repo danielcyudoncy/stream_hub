@@ -36,6 +36,7 @@ class HomeController extends GetxController {
   StreamSubscription? _catalogSubscription;
   StreamSubscription? _favoriteSubscription;
   Timer? _backgroundRefreshTimer;
+  Timer? _startupUpdateTimer;
   Worker? _activeProviderWorker;
 
   HomeController({
@@ -125,6 +126,8 @@ class HomeController extends GetxController {
     _favoriteSubscription?.cancel();
     _backgroundRefreshTimer?.cancel();
     _backgroundRefreshTimer = null;
+    _startupUpdateTimer?.cancel();
+    _startupUpdateTimer = null;
     super.onClose();
   }
 
@@ -160,7 +163,9 @@ class HomeController extends GetxController {
   }
 
   void _checkStartupUpdate() {
-    Future.delayed(const Duration(seconds: 4), () async {
+    if (!Get.isRegistered<AppUpdateService>()) return;
+    _startupUpdateTimer?.cancel();
+    _startupUpdateTimer = Timer(const Duration(seconds: 4), () async {
       if (isClosed) return;
       if (Get.isRegistered<AppUpdateService>()) {
         final updateService = Get.find<AppUpdateService>();

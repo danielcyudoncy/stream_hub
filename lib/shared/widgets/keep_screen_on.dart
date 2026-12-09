@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:get/get.dart';
 import '../../core/services/screen_awake_service.dart';
@@ -5,16 +7,7 @@ import '../../core/services/screen_awake_service.dart';
 /// Keeps the device screen on while this widget is mounted.
 ///
 /// Wraps any subtree (typically a `PlayerAdapter.buildPlayerWidget()` result)
-/// in a reference-counted acquisition of the shared [ScreenAwakeService] wake
-/// lock. Multiple [KeepScreenOn] widgets stack correctly thanks to the
-/// reference count inside the service, so a movie page + mini player can
-/// both claim the lock without one teardown releasing it while the other is
-/// still playing.
-///
-/// The widget is intentionally a no-op when [ScreenAwakeService] is not
-/// registered with GetX (e.g. in unit tests that do not bootstrap the app
-/// bindings). In production `ScreenAwakeService` is registered as a permanent
-/// service in `main.dart`, so the lock is always engaged.
+/// in an owner-keyed claim on the shared [ScreenAwakeService] wake lock.
 class KeepScreenOn extends StatefulWidget {
   final Widget child;
 
@@ -25,7 +18,7 @@ class KeepScreenOn extends StatefulWidget {
 }
 
 class _KeepScreenOnState extends State<KeepScreenOn> {
-  bool _acquired = false;
+  late final String _wakeLockOwner = 'KeepScreenOn#${identityHashCode(this)}';
 
   @override
   void initState() {
@@ -35,23 +28,21 @@ class _KeepScreenOnState extends State<KeepScreenOn> {
 
   Future<void> _ensureAcquired() async {
     if (!Get.isRegistered<ScreenAwakeService>()) return;
-    final ok = await Get.find<ScreenAwakeService>()
-        .acquire(owner: 'KeepScreenOn');
-    if (!mounted) {
-      if (ok) {
-        await Get.find<ScreenAwakeService>()
-            .release(owner: 'KeepScreenOn.unmountedDuringAcquire');
-      }
-      return;
+    await Get.find<ScreenAwakeService>()
+        .setEnabled(true, owner: _wakeLockOwner);
+    if (!mounted && Get.isRegistered<ScreenAwakeService>()) {
+      await Get.find<ScreenAwakeService>()
+          .setEnabled(false, owner: _wakeLockOwner);
     }
-    _acquired = ok;
   }
 
   @override
   void dispose() {
-    if (_acquired && Get.isRegistered<ScreenAwakeService>()) {
-      Get.find<ScreenAwakeService>()
-          .release(owner: 'KeepScreenOn.dispose');
+    if (Get.isRegistered<ScreenAwakeService>()) {
+      unawaited(
+        Get.find<ScreenAwakeService>()
+            .setEnabled(false, owner: _wakeLockOwner),
+      );
     }
     super.dispose();
   }

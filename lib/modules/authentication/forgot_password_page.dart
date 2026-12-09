@@ -12,10 +12,31 @@ import '../../../shared/widgets/tv_focusable.dart';
 import '../../../shared/widgets/tv_keyboard_aware_scroll_view.dart';
 import 'auth_controller.dart';
 
-class ForgotPasswordPage extends GetView<AuthController> {
-  ForgotPasswordPage({super.key});
+class ForgotPasswordPage extends StatefulWidget {
+  const ForgotPasswordPage({super.key});
 
+  @override
+  State<ForgotPasswordPage> createState() => _ForgotPasswordPageState();
+}
+
+class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
+  late final AuthController controller;
   final emailController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    controller = Get.find<AuthController>();
+    if (controller.lastEmail.value.isNotEmpty) {
+      emailController.text = controller.lastEmail.value;
+    }
+  }
+
+  @override
+  void dispose() {
+    emailController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {

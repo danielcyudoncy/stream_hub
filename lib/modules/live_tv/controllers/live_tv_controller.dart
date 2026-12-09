@@ -85,6 +85,9 @@ class LiveTVController extends GetxController {
   final Rxn<String> scrollToChannelId = Rxn<String>();
 
   StreamSubscription? _favoriteSubscription;
+  Worker? _activeProviderWorker;
+  late final String _wakeLockOwner =
+      'LiveTVController#${identityHashCode(this)}';
   bool _isLoadingLiveTv = false;
   bool _needsLiveTvReload = false;
 
@@ -112,7 +115,7 @@ class LiveTVController extends GetxController {
     if (Get.isRegistered<ProviderRepository>()) {
       final providerRepo = Get.find<ProviderRepository>();
       selectedProvider.value = providerRepo.activeProviderId.value;
-      ever(providerRepo.activeProviderId, (id) {
+      _activeProviderWorker = ever(providerRepo.activeProviderId, (id) {
         if (selectedProvider.value != id) {
           setProvider(id);
         }
@@ -212,6 +215,8 @@ class LiveTVController extends GetxController {
 
   @override
   void onClose() {
+    _activeProviderWorker?.dispose();
+    _activeProviderWorker = null;
     _catalogSubscription?.cancel();
     _favoriteSubscription?.cancel();
     SystemChrome.setPreferredOrientations([
@@ -223,7 +228,7 @@ class LiveTVController extends GetxController {
     inlinePlayerController?.stop();
     inlinePlayerController?.onClose();
     if (Get.isRegistered<ScreenAwakeService>()) {
-      Get.find<ScreenAwakeService>().release(owner: 'LiveTVController.onClose');
+      Get.find<ScreenAwakeService>().setEnabled(false, owner: _wakeLockOwner);
     }
     super.onClose();
   }
@@ -1006,11 +1011,9 @@ class LiveTVController extends GetxController {
       _initInlinePlayer();
       // Claim the wake lock for the lifetime of the inline player so the
       // device does not turn the screen off while a channel is being watched.
-      Get.isRegistered<ScreenAwakeService>()
-          ? Get.find<ScreenAwakeService>().acquire(
-              owner: 'LiveTVController.openChannel',
-            )
-          : null;
+      if (Get.isRegistered<ScreenAwakeService>()) {
+        Get.find<ScreenAwakeService>().setEnabled(true, owner: _wakeLockOwner);
+      }
 
       // Record last played channel in history
       final historyRepo =
@@ -1076,8 +1079,9 @@ class LiveTVController extends GetxController {
     ]);
     inlinePlayerController?.stop();
     if (Get.isRegistered<ScreenAwakeService>()) {
-      Get.find<ScreenAwakeService>().release(
-        owner: 'LiveTVController.stopInlinePlayer',
+      Get.find<ScreenAwakeService>().setEnabled(
+        false,
+        owner: _wakeLockOwner,
       );
     }
   }

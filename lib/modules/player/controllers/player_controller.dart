@@ -9,7 +9,7 @@ import 'package:stream_hub/core/media/enums/player_quality.dart';
 import 'package:stream_hub/core/media/enums/aspect_ratio_mode.dart';
 import 'package:stream_hub/core/media/enums/media_type.dart';
 import 'package:stream_hub/core/media/player/player_adapter.dart';
-import 'package:stream_hub/core/media/player/native_activity_player_adapter.dart';
+import 'package:stream_hub/core/media/player/external_native_player_capable.dart';
 import 'package:stream_hub/core/media/player/player_settings.dart';
 import 'package:stream_hub/core/media/player/playable_media_session.dart';
 import 'package:stream_hub/core/media/player/playback_controller.dart';
@@ -54,6 +54,7 @@ class PlayerController extends GetxController {
   /// settings are applied and the event listener is registered.
   final List<MediaItem> _pendingItems;
   final String? _pendingCurrentId;
+  final PlayableSession? _pendingSession;
 
   final RxList<MediaItem> channelList = <MediaItem>[].obs;
   final RxBool isFavoriteRx = false.obs;
@@ -91,6 +92,7 @@ class PlayerController extends GetxController {
     this.resumePosition,
     List<MediaItem>? pendingItems,
     String? pendingCurrentId,
+    PlayableSession? pendingSession,
     PlayerAdapter? adapter,
     PlaybackEngineKind? engineKind,
     PlayerSettings? settings,
@@ -107,6 +109,7 @@ class PlayerController extends GetxController {
     ParentalControlService? parentalControlService,
   }) : _pendingItems = pendingItems ?? const [],
        _pendingCurrentId = pendingCurrentId,
+       _pendingSession = pendingSession,
        nextEpisodeResolver = nextEpisodeResolver ?? const NextEpisodeResolver(),
        introService = introService ?? IntroService(),
        parentalControlService = parentalControlService ??
@@ -186,6 +189,18 @@ class PlayerController extends GetxController {
 
     if (itemId != null && streamUrl != null) {
       await _autoStart(itemId!, streamUrl!);
+    } else if (_pendingSession != null && _pendingItems.isNotEmpty) {
+      final item = _pendingItems.firstWhere(
+        (m) => m.id == (_pendingCurrentId ?? _pendingSession.mediaItemId),
+        orElse: () => _pendingItems.first,
+      );
+      channelList.assignAll(_pendingItems);
+      _currentChannelIndex = channelList.indexOf(item);
+      await playWithSession(
+        item,
+        _pendingSession,
+        resumePosition: resumePosition,
+      );
     } else if (_pendingItems.isNotEmpty) {
       // Items provided by the binding are started here, after the engine is
       // configured and the event listener is in place.
@@ -280,9 +295,12 @@ class PlayerController extends GetxController {
     playbackController.dispose();
     // Release any wake-lock claim owned by this controller. Paused/stopped
     // states also release so a paused player does not keep the screen on.
-    unawaited(_screenAwake.release(owner: 'PlayerController.onClose'));
+    unawaited(_screenAwake.setEnabled(false, owner: _wakeLockOwner));
     super.onClose();
   }
+
+  late final String _wakeLockOwner =
+      'PlayerController#${identityHashCode(this)}';
 
   /// Holds the OS wake lock only while the engine is actually decoding frames
   /// (playing/buffering/seeking/loading). Any other state — paused, stopped,
@@ -298,7 +316,7 @@ class PlayerController extends GetxController {
         state == PlaybackState.loading;
     unawaited(_screenAwake.setEnabled(
       shouldHold,
-      owner: 'PlayerController:${state.name}',
+      owner: _wakeLockOwner,
     ));
   }
 
@@ -497,10 +515,22 @@ class PlayerController extends GetxController {
       }
       return;
     }
+    if (!playbackController.engine.isInitialized) {
+      await playbackController.engine.initialize();
+    }
+    Duration? effectiveResume = resumePosition;
+    if (effectiveResume == null &&
+        mediaItem.mediaType != MediaType.channel &&
+        playbackRepository != null) {
+      final saved = await playbackRepository!.getWatchProgress(mediaItem.id);
+      if (saved != null && saved > Duration.zero) {
+        effectiveResume = saved;
+      }
+    }
     await playbackController.playSession(
       session,
       mediaItem: mediaItem,
-      resumePosition: resumePosition,
+      resumePosition: effectiveResume,
     );
     _recordPlayback(mediaItem);
   }
@@ -689,14 +719,16 @@ class PlayerController extends GetxController {
 
   void _wireAdapterChannelListeners() {
     final adapter = playbackController.engine.adapter;
-    if (adapter is NativeActivityPlayerAdapter) {
-      adapter.onNextChannelRequested = () => switchToNextChannel();
-      adapter.onPreviousChannelRequested = () => switchToPreviousChannel();
-      adapter.onFetchChannelsRequested = () async {
+    if (adapter is NativeChannelSwitchCapable) {
+      final channelAdapter = adapter as NativeChannelSwitchCapable;
+      channelAdapter.onNextChannelRequested = () => switchToNextChannel();
+      channelAdapter.onPreviousChannelRequested =
+          () => switchToPreviousChannel();
+      channelAdapter.onFetchChannelsRequested = () async {
         await _loadBackgroundChannels();
         _syncChannelsToNativeAdapter();
       };
-      adapter.onSwitchChannelRequested = (index, channelId) async {
+      channelAdapter.onSwitchChannelRequested = (index, channelId) async {
         if (index >= 0 && index < channelList.length) {
           _currentChannelIndex = index;
           final item = channelList[index];
@@ -733,7 +765,7 @@ class PlayerController extends GetxController {
 
   void _syncChannelsToNativeAdapter() {
     final adapter = playbackController.engine.adapter;
-    if (adapter is NativeActivityPlayerAdapter && channelList.isNotEmpty) {
+    if (adapter is NativeChannelSwitchCapable && channelList.isNotEmpty) {
       final nativeChannels = channelList.map((item) {
         final streamUrl =
             (item is Channel ? item.streamUrl : null) ??
@@ -763,7 +795,7 @@ class PlayerController extends GetxController {
           'headers': headers,
         };
       }).toList();
-      adapter.updateChannelList(
+      (adapter as NativeChannelSwitchCapable).updateChannelList(
         nativeChannels,
         currentIndex: _currentChannelIndex,
       );
@@ -879,7 +911,7 @@ class PlayerController extends GetxController {
   /// route is popped explicitly.
   Future<void> stopAndClose() async {
     final usesNativeActivity =
-        playbackController.engine.adapter is NativeActivityPlayerAdapter;
+        playbackController.engine.adapter is ExternalNativePlayerCapable;
     await stop();
     if (!usesNativeActivity) {
       Get.back();

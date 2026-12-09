@@ -11,7 +11,7 @@ import 'package:stream_hub/data/models/cast_member.dart';
 import 'package:stream_hub/data/models/media_item.dart';
 
 class TMDBCatalogService {
-  static const String defaultApiKey = '7495624011526a75f94bab7b23149630';
+  static const String defaultApiKey = String.fromEnvironment('TMDB_API_KEY');
   static const String baseUrl = 'https://api.themoviedb.org/3';
 
   final String apiKey;
@@ -35,6 +35,10 @@ class TMDBCatalogService {
         _logger = logger ?? LoggingService();
 
   Future<Map<String, dynamic>?> _get(String path, [Map<String, String>? queryParams]) async {
+    if (apiKey.isEmpty) {
+      _logger.debug('TMDB API key not configured; skipping request for $path', tag: 'TMDBCatalogService');
+      return null;
+    }
     final params = Map<String, String>.from(queryParams ?? {});
     params['api_key'] = apiKey;
 

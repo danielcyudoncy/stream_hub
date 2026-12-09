@@ -154,13 +154,14 @@ class DownloadsController extends GetxController {
       metadata: {'isOffline': true, 'localFilePath': item.localFilePath},
     );
 
+    final session = _service.createOfflineSession(item);
+
     Get.toNamed(
       AppRoutes.fullscreenPlayer,
       arguments: {
         'items': [mediaItem],
         'currentId': mediaItem.id,
-        'itemId': mediaItem.id,
-        'streamUrl': item.localFilePath,
+        'session': session,
       },
     );
   }

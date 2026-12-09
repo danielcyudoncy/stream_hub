@@ -57,6 +57,7 @@ class _LiveTVPageState extends State<LiveTVPage> {
   final FocusNode _providerButtonFocusNode =
       FocusNode(debugLabel: 'LiveTvProviderButton');
   FocusNode? _lastFocusedCategoryNode;
+  bool _didInitialEmptyReload = false;
 
   @override
   void initState() {
@@ -230,9 +231,15 @@ class _LiveTVPageState extends State<LiveTVPage> {
 
     final crossAxisCount = isTV ? 5 : (isDesktop ? 4 : (isTablet ? 3 : 2));
 
+    if (controller.channels.isNotEmpty) {
+      _didInitialEmptyReload = false;
+    }
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       if (!controller.isLoading.value) {
-        if (controller.channels.isEmpty) {
+        if (controller.channels.isEmpty && !_didInitialEmptyReload) {
+          _didInitialEmptyReload = true;
           controller.reloadLiveTVData();
         }
         controller.syncHiddenCategories();

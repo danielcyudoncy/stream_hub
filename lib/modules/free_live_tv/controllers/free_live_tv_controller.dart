@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+import 'package:stream_hub/core/constants/app_constants.dart';
 import 'package:stream_hub/core/helpers/platform_helper.dart';
 import 'package:stream_hub/core/iptv/models/player_negotiation.dart';
 import 'package:stream_hub/core/logging/logging_service.dart';
@@ -116,7 +118,10 @@ class FreeLiveTvController extends GetxController {
   Timer? _searchDebounceTimer;
   Timer? _loadProgressTimer;
   Timer? _streamStartupWatchdogTimer;
+  Timer? _renderFallbackTimer;
   int _openChannelGeneration = 0;
+  late final String _wakeLockOwner =
+      'FreeLiveTvController#${identityHashCode(this)}';
 
   @override
   void onInit() {
@@ -135,6 +140,7 @@ class FreeLiveTvController extends GetxController {
     _playbackPositionSubscription?.cancel();
     _loadProgressTimer?.cancel();
     _streamStartupWatchdogTimer?.cancel();
+    _renderFallbackTimer?.cancel();
     // Tear down the inline player engine so audio stops when the screen is
     // left. `dispose()` only clears GetX notifier lists; `stop()` + `onClose()`
     // actually stop playback and release the underlying player backend. Without
@@ -147,7 +153,7 @@ class FreeLiveTvController extends GetxController {
     }
     if (Get.isRegistered<ScreenAwakeService>()) {
       Get.find<ScreenAwakeService>()
-          .release(owner: 'FreeLiveTvController.onClose');
+          .setEnabled(false, owner: _wakeLockOwner);
     }
     super.onClose();
   }  Future<void> _loadCatalog({
@@ -817,8 +823,8 @@ class FreeLiveTvController extends GetxController {
 
     // Keep the loading spinner active until the first video frame/position/buffer advances.
     // Use a fast bounded fallback timer (500ms) in case position updates are static on live MPEG-TS streams.
-    Timer? fallbackTimer;
-    fallbackTimer = Timer(const Duration(milliseconds: 500), () {
+    _renderFallbackTimer?.cancel();
+    _renderFallbackTimer = Timer(const Duration(milliseconds: 500), () {
       _playbackPositionSubscription?.cancel();
       _stopPlayerLoading(complete: true);
       playbackStatusMessage.value = '';
@@ -828,7 +834,7 @@ class FreeLiveTvController extends GetxController {
         .playbackController.engine.positionRx
         .listen((pos) {
       if (pos > Duration.zero) {
-        fallbackTimer?.cancel();
+        _renderFallbackTimer?.cancel();
         _playbackPositionSubscription?.cancel();
         _stopPlayerLoading(complete: true);
         playbackStatusMessage.value = '';
@@ -924,8 +930,19 @@ class FreeLiveTvController extends GetxController {
             onSwappedAndPlay: (swapped) => openChannel(swapped),
           );
         }
+        return;
       }
-      return;
+      // Headless / programmatic invocation without a UI context (e.g. deep links,
+      // navigation hand-offs, or unit tests): allow playback when slots remain,
+      // persisting the slot only if the Hive box is already open.
+      if (slotService.isFull) {
+        playbackStatusMessage.value =
+            'All ${FreeTvSlotService.maxSlots} free channel slots are used.';
+        return;
+      }
+      if (Hive.isBoxOpen(AppConstants.boxFreeTvSlots)) {
+        await slotService.addChannel(channel.id);
+      }
     }
 
     final availableUrls = channel.resolvedStreamUrls;
@@ -966,7 +983,7 @@ class FreeLiveTvController extends GetxController {
     // Ensure the OS keeps the screen awake while this channel is open.
     if (Get.isRegistered<ScreenAwakeService>()) {
       Get.find<ScreenAwakeService>()
-          .acquire(owner: 'FreeLiveTvController.openChannel');
+          .setEnabled(true, owner: _wakeLockOwner);
     }
 
     // Record to recently watched in background without blocking player
@@ -1066,7 +1083,7 @@ class FreeLiveTvController extends GetxController {
     activePlayingChannel.value = null;
     if (Get.isRegistered<ScreenAwakeService>()) {
       Get.find<ScreenAwakeService>()
-          .release(owner: 'FreeLiveTvController.stopInlinePlayer');
+          .setEnabled(false, owner: _wakeLockOwner);
     }
     playbackStatusMessage.value = '';
     _stopPlayerLoading(complete: false);

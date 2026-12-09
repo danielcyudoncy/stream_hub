@@ -907,7 +907,7 @@ class _ProviderFormPageState extends State<ProviderFormPage> {
                       horizontal: AppSpacing.sm,
                     ),
                     text: isEditing ? 'Save Changes' : 'Add Link',
-                    onPressed: () {
+                    onPressed: () async {
                     if (!isEditing && !SubscriptionGuard.canAccess(EntitledFeature.customIptvProviders)) {
                       SubscriptionGuard.promptPaywall(
                         context: context,
@@ -945,7 +945,7 @@ class _ProviderFormPageState extends State<ProviderFormPage> {
                             ? trimmedPassword
                             : parts?.password;
 
-                        controller.updateProvider(
+                        await controller.updateProvider(
                           effectiveProvider!.copyWith(
                             name: trimmedName,
                             providerType: _selectedType.value,
@@ -980,9 +980,9 @@ class _ProviderFormPageState extends State<ProviderFormPage> {
                           updatedAt: DateTime.now(),
                           status: ProviderStatus.inactive,
                         );
-                        controller.createProvider(newProvider);
+                        await controller.createProvider(newProvider);
                       }
-                      Get.back();
+                      if (mounted) Get.back();
                     }
                   },
                 ),

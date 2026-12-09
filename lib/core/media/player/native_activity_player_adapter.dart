@@ -11,6 +11,7 @@ import 'package:stream_hub/core/media/enums/playback_state.dart';
 import 'package:stream_hub/core/media/enums/player_quality.dart';
 import 'package:stream_hub/core/media/player/buffer_info.dart';
 import 'package:stream_hub/core/media/player/error_classification.dart';
+import 'package:stream_hub/core/media/player/external_native_player_capable.dart';
 import 'package:stream_hub/core/media/player/playable_media_session.dart';
 import 'package:stream_hub/core/media/player/player_adapter.dart';
 import 'package:stream_hub/core/streaming/models/playable_session.dart';
@@ -37,7 +38,12 @@ import 'package:stream_hub/core/streaming/security/sensitive_data_redactor.dart'
 /// where this adapter registers the receiving handler.
 ///
 /// Platform support: Android only ([isSupported]).
-class NativeActivityPlayerAdapter implements PlayerAdapter, StructuredErrorReporter {
+class NativeActivityPlayerAdapter
+    implements
+        PlayerAdapter,
+        StructuredErrorReporter,
+        ExternalNativePlayerCapable,
+        NativeChannelSwitchCapable {
   static const MethodChannel _launchChannel =
       MethodChannel('stream_hub/native_player_launch');
   static const MethodChannel _eventsChannel =
@@ -183,11 +189,16 @@ class NativeActivityPlayerAdapter implements PlayerAdapter, StructuredErrorRepor
   List<Map<String, dynamic>>? _cachedChannels;
   int _cachedChannelIndex = -1;
 
+  @override
   void Function()? onNextChannelRequested;
+  @override
   void Function()? onPreviousChannelRequested;
+  @override
   void Function(int index, String? channelId)? onSwitchChannelRequested;
+  @override
   void Function()? onFetchChannelsRequested;
 
+  @override
   Future<void> updateChannelList(
     List<Map<String, dynamic>> channels, {
     int currentIndex = -1,

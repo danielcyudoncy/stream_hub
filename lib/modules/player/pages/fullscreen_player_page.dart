@@ -4,15 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:floating/floating.dart';
+import 'package:stream_hub/core/media/enums/playback_speed.dart';
 import 'package:stream_hub/core/media/enums/playback_state.dart';
 import 'package:stream_hub/core/iptv/models/player_negotiation.dart';
-import 'package:stream_hub/core/media/player/native_activity_player_adapter.dart';
+import 'package:stream_hub/core/media/player/external_native_player_capable.dart';
 import 'package:stream_hub/core/media/player/pip_floating_capable.dart';
 import 'package:stream_hub/core/theme/app_icons.dart';
 import 'package:stream_hub/core/theme/app_spacing.dart';
 import 'package:stream_hub/core/theme/app_typography.dart';
 import 'package:stream_hub/modules/player/controllers/player_controller.dart';
-import 'package:stream_hub/core/media/player/ijk_player_adapter.dart';
 import 'package:stream_hub/modules/player/widgets/keyboard_shortcuts.dart';
 import 'package:stream_hub/modules/player/widgets/player_controls.dart';
 import 'package:stream_hub/modules/player/widgets/next_episode_overlay.dart';
@@ -65,10 +65,8 @@ class _FullscreenPlayerPageState extends State<FullscreenPlayerPage> {
         _autoHideControls();
         _enableAutoPiP();
       } else if (state == PlaybackState.stopped &&
-          (_controller.playbackController.engine.adapter
-                  is NativeActivityPlayerAdapter ||
-              _controller.playbackController.engine.adapter
-                  is IjkPlayerAdapter)) {
+          _controller.playbackController.engine.adapter
+              is ExternalNativePlayerCapable) {
         _disableAutoPiP();
         _stateSub?.cancel();
         _stateSub = null;
@@ -174,6 +172,17 @@ class _FullscreenPlayerPageState extends State<FullscreenPlayerPage> {
       },
       onChannelUp: () => _controller.next(),
       onChannelDown: () => _controller.previous(),
+      onReplay: () => _controller.replay(),
+      onFullscreen: () => _handleBack(),
+      onMute: () => _controller.setMuted(
+        !_controller.playbackController.engine.adapter.isMuted,
+      ),
+      onSpeedChange: (_) {
+        final speeds = PlaybackSpeed.values;
+        final current = _controller.playbackController.engine.speedRx.value;
+        final nextIndex = (speeds.indexOf(current) + 1) % speeds.length;
+        _controller.setSpeed(speeds[nextIndex]);
+      },
       onDpadPress: () {
         if (!_controlsVisible) {
           setState(() => _controlsVisible = true);
@@ -208,18 +217,26 @@ class _FullscreenPlayerPageState extends State<FullscreenPlayerPage> {
             // On-screen controls & top bar
             IgnorePointer(
               ignoring: !_controlsVisible,
-              child: ExcludeFocus(
-                excluding: !_controlsVisible,
-                child: AnimatedOpacity(
-                  opacity: _controlsVisible ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 250),
-                  curve: Curves.easeInOut,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      _buildControlsOverlay(context),
-                      _buildTopBar(context),
-                    ],
+              child: Listener(
+                behavior: HitTestBehavior.translucent,
+                onPointerDown: (_) {
+                  if (_controlsVisible) {
+                    _autoHideControls();
+                  }
+                },
+                child: ExcludeFocus(
+                  excluding: !_controlsVisible,
+                  child: AnimatedOpacity(
+                    opacity: _controlsVisible ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 250),
+                    curve: Curves.easeInOut,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        _buildControlsOverlay(context),
+                        _buildTopBar(context),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -235,13 +252,13 @@ class _FullscreenPlayerPageState extends State<FullscreenPlayerPage> {
   Widget build(BuildContext context) {
     final isExternal =
         _controller.playbackController.engine.adapter
-            is NativeActivityPlayerAdapter ||
-        _controller.playbackController.engine.adapter is IjkPlayerAdapter;
+            is ExternalNativePlayerCapable;
 
     if (isExternal) {
       return PopScope(
         canPop: true,
         onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) return;
           _stateSub?.cancel();
           _stateSub = null;
           _controlsTimer?.cancel();
@@ -257,6 +274,7 @@ class _FullscreenPlayerPageState extends State<FullscreenPlayerPage> {
       return PopScope(
         canPop: true,
         onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) return;
           _stateSub?.cancel();
           _stateSub = null;
           _controlsTimer?.cancel();
@@ -277,6 +295,7 @@ class _FullscreenPlayerPageState extends State<FullscreenPlayerPage> {
       childWhenDisabled: PopScope(
         canPop: true,
         onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) return;
           _stateSub?.cancel();
           _stateSub = null;
           _controlsTimer?.cancel();

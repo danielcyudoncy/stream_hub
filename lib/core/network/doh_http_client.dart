@@ -110,7 +110,10 @@ class DohResolver {
         request.headers.set(HttpHeaders.userAgentHeader, 'IPTVSmartersPro/1.0 (Linux; Android 11)');
 
         final response = await request.close().timeout(_kRequestTimeout);
-        if (response.statusCode != HttpStatus.ok) continue;
+        if (response.statusCode != HttpStatus.ok) {
+          await response.drain<void>();
+          continue;
+        }
 
         final bytes =
             await response.fold<List<int>>([], (prev, chunk) => prev..addAll(chunk));
@@ -147,12 +150,20 @@ class DohResolver {
 /// Creates an [HttpClient] that resolves hostnames through [DohResolver]
 /// before falling back to the platform DNS.
 ///
-/// The returned client keeps standard certificate validation intact: HTTPS
-/// connections are wrapped with [SecureSocket.secure] using the original
-/// hostname, so SNI and certificate checks are performed against the real host.
-HttpClient createDohAwareHttpClient({DohResolver? resolver}) {
+/// By default ([allowInsecureCerts] = `false`), standard certificate validation
+/// is preserved: HTTPS connections are wrapped with [SecureSocket.secure] using
+/// the original hostname, so SNI and certificate checks run against the real
+/// host. IPTV provider clients that must support self-signed panel certs may
+/// pass `allowInsecureCerts: true`.
+HttpClient createDohAwareHttpClient({
+  DohResolver? resolver,
+  bool allowInsecureCerts = false,
+}) {
   final doh = resolver ?? DohResolver();
   final client = HttpClient();
+  if (allowInsecureCerts) {
+    client.badCertificateCallback = (cert, host, port) => true;
+  }
 
   client.connectionFactory = (uri, proxyHost, proxyPort) async {
     if (proxyHost != null && proxyPort != null) {
@@ -169,7 +180,12 @@ HttpClient createDohAwareHttpClient({DohResolver? resolver}) {
     SocketException? platformError;
     try {
       final socket = isSecure
-          ? await SecureSocket.connect(host, port, timeout: connectTimeout)
+          ? await SecureSocket.connect(
+              host,
+              port,
+              timeout: connectTimeout,
+              onBadCertificate: allowInsecureCerts ? (_) => true : null,
+            )
           : await Socket.connect(host, port, timeout: connectTimeout);
       return ConnectionTask.fromSocket(Future.value(socket), socket.destroy);
     } on SocketException catch (e) {
@@ -183,16 +199,25 @@ HttpClient createDohAwareHttpClient({DohResolver? resolver}) {
     if (addresses.isNotEmpty) {
       SocketException? lastError;
       for (final address in addresses) {
+        Socket? raw;
         try {
-          final raw = await Socket.connect(address, port, timeout: connectTimeout);
+          raw = await Socket.connect(address, port, timeout: connectTimeout);
           if (!isSecure) {
             return ConnectionTask.fromSocket(Future.value(raw), raw.destroy);
           }
-          final secure = await SecureSocket.secure(raw, host: host);
+          final secure = await SecureSocket.secure(
+            raw,
+            host: host,
+            onBadCertificate: allowInsecureCerts ? (_) => true : null,
+          );
           return ConnectionTask.fromSocket(
               Future.value(secure), secure.destroy);
         } on SocketException catch (e) {
+          raw?.destroy();
           lastError = e;
+        } catch (_) {
+          raw?.destroy();
+          rethrow;
         }
       }
       if (lastError != null) {

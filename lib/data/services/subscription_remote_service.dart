@@ -1,9 +1,14 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:get/get.dart';
 import '../../core/constants/app_constants.dart';
+import '../../core/errors/exceptions.dart';
 import '../../core/logging/logging_service.dart';
+import '../../core/network/doh_http_client.dart';
 import '../models/subscription/paystack_transaction_response.dart';
 import '../models/subscription/subscription_model.dart';
 import 'firebase_service.dart';
@@ -13,12 +18,18 @@ import 'paystack_service.dart';
 class SubscriptionRemoteService extends GetxService {
   /// Fallback user ID used when no Firebase Auth user is signed in.
   static const String localUserId = 'local_user';
+  static const String _envApiBaseUrl = String.fromEnvironment(
+    'SUBSCRIPTION_API_BASE_URL',
+    defaultValue: 'https://us-central1-stream-hub-fecfa.cloudfunctions.net',
+  );
 
   final PaystackService _paystackService;
   final FirebaseService? _firebaseService;
   final FirebaseFirestore? _firestore;
   final String? Function()? _currentUserIdProvider;
   final LoggingService _logger;
+  final HttpClient _httpClient;
+  final String _functionsBaseUrl;
 
   SubscriptionRemoteService({
     PaystackService? paystackService,
@@ -26,11 +37,60 @@ class SubscriptionRemoteService extends GetxService {
     FirebaseFirestore? firestore,
     String? Function()? currentUserIdProvider,
     LoggingService? logger,
+    HttpClient? httpClient,
+    String? functionsBaseUrl,
   })  : _paystackService = paystackService ?? (Get.isRegistered<PaystackService>() ? Get.find<PaystackService>() : PaystackService()),
         _firebaseService = firebaseService ?? (Get.isRegistered<FirebaseService>() ? Get.find<FirebaseService>() : null),
         _firestore = firestore,
         _currentUserIdProvider = currentUserIdProvider,
-        _logger = logger ?? (Get.isRegistered<LoggingService>() ? Get.find<LoggingService>() : LoggingService());
+        _logger = logger ?? (Get.isRegistered<LoggingService>() ? Get.find<LoggingService>() : LoggingService()),
+        _httpClient = httpClient ?? createDohAwareHttpClient(),
+        _functionsBaseUrl = functionsBaseUrl ?? _envApiBaseUrl;
+
+  @override
+  void onClose() {
+    _httpClient.close(force: true);
+    super.onClose();
+  }
+
+  Future<String?> _getFirebaseIdToken() async {
+    try {
+      if (Firebase.apps.isEmpty) return null;
+      return await FirebaseAuth.instance.currentUser?.getIdToken();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>> _postCloudFunction(
+    String functionName,
+    Map<String, dynamic> body,
+    String idToken,
+  ) async {
+    final uri = Uri.parse('$_functionsBaseUrl/$functionName');
+    final request =
+        await _httpClient.postUrl(uri).timeout(AppConstants.connectTimeout);
+    request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+    request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+    request.add(utf8.encode(jsonEncode(body)));
+
+    final response =
+        await request.close().timeout(AppConstants.receiveTimeout);
+    final raw = await utf8.decodeStream(response);
+    final decoded = raw.isNotEmpty
+        ? (jsonDecode(raw) as Map<String, dynamic>)
+        : <String, dynamic>{};
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw NetworkException(
+        message: decoded['error']?.toString() ??
+            decoded['message']?.toString() ??
+            'Subscription backend request failed',
+        code: 'SUBSCRIPTION_API_${response.statusCode}',
+      );
+    }
+    return decoded;
+  }
 
   FirebaseFirestore? get _effectiveFirestore {
     if (!(_firebaseService?.isAvailable ?? false)) return null;
@@ -72,6 +132,22 @@ class SubscriptionRemoteService extends GetxService {
     final effectivePlan = planCode ?? AppConstants.paystackDefaultPlanCode;
     final effectiveAmount = amount ?? AppConstants.paystackDefaultPlanAmount;
 
+    if (!_paystackService.isConfigured) {
+      final idToken = await _getFirebaseIdToken();
+      if (idToken != null && idToken.isNotEmpty) {
+        final json = await _postCloudFunction(
+          'initializePaystackTransaction',
+          {
+            'email': email,
+            'amount': effectiveAmount,
+            'planCode': effectivePlan,
+          },
+          idToken,
+        );
+        return PaystackInitResponse.fromJson(json);
+      }
+    }
+
     return await _paystackService.initializeTransaction(
       email: email,
       amount: effectiveAmount,
@@ -89,6 +165,22 @@ class SubscriptionRemoteService extends GetxService {
     required String userId,
     required String email,
   }) async {
+    if (!_paystackService.isConfigured) {
+      final idToken = await _getFirebaseIdToken();
+      if (idToken != null && idToken.isNotEmpty) {
+        final json = await _postCloudFunction(
+          'verifyPaystackTransaction',
+          {'reference': reference},
+          idToken,
+        );
+        final subMap = json['subscription'] as Map<String, dynamic>?;
+        if (subMap != null) {
+          return SubscriptionModel.fromJson(subMap);
+        }
+        return null;
+      }
+    }
+
     final verifyRes = await _paystackService.verifyTransaction(reference);
     if (!verifyRes.isSuccessful) {
       _logger.warning(
@@ -171,6 +263,20 @@ class SubscriptionRemoteService extends GetxService {
   /// Disables recurring subscription via Paystack API if subscription code is present.
   Future<bool> disableSubscription({required String subscriptionCode, String? token}) async {
     try {
+      if (!_paystackService.isConfigured) {
+        final idToken = await _getFirebaseIdToken();
+        if (idToken != null && idToken.isNotEmpty) {
+          final json = await _postCloudFunction(
+            'disablePaystackSubscription',
+            {
+              'code': subscriptionCode,
+              if (token != null && token.isNotEmpty) 'token': token,
+            },
+            idToken,
+          );
+          return json['success'] == true;
+        }
+      }
       return await _paystackService.disableSubscription(code: subscriptionCode, token: token);
     } catch (e) {
       _logger.warning('Failed to disable subscription via Paystack', tag: 'SubscriptionRemoteService', error: e);
@@ -181,6 +287,17 @@ class SubscriptionRemoteService extends GetxService {
   /// Generates a customer management link on Paystack.
   Future<String?> getManageLink(String subscriptionCode) async {
     try {
+      if (!_paystackService.isConfigured) {
+        final idToken = await _getFirebaseIdToken();
+        if (idToken != null && idToken.isNotEmpty) {
+          final json = await _postCloudFunction(
+            'getPaystackManageLink',
+            {'code': subscriptionCode},
+            idToken,
+          );
+          return json['link'] as String?;
+        }
+      }
       return await _paystackService.fetchSubscriptionManageLink(subscriptionCode);
     } catch (e) {
       _logger.warning('Failed to fetch manage link from Paystack', tag: 'SubscriptionRemoteService', error: e);

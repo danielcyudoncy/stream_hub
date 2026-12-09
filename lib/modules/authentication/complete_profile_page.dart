@@ -5,6 +5,7 @@ import '../../../core/theme/app_icons.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/theme/app_typography.dart';
+import '../../../data/services/active_profile_service.dart';
 import '../../../shared/widgets/app_button.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/app_scaffold.dart';
@@ -13,10 +14,32 @@ import '../../../shared/widgets/tv_keyboard_aware_scroll_view.dart';
 import '../../../shared/widgets/app_text_field.dart';
 import 'auth_controller.dart';
 
-class CompleteProfilePage extends GetView<AuthController> {
-  CompleteProfilePage({super.key});
+class CompleteProfilePage extends StatefulWidget {
+  const CompleteProfilePage({super.key});
 
+  @override
+  State<CompleteProfilePage> createState() => _CompleteProfilePageState();
+}
+
+class _CompleteProfilePageState extends State<CompleteProfilePage> {
+  late final AuthController controller;
   final displayNameController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    controller = Get.find<AuthController>();
+    final existingName = controller.currentUser.value?.displayName;
+    if (existingName != null && existingName.isNotEmpty) {
+      displayNameController.text = existingName;
+    }
+  }
+
+  @override
+  void dispose() {
+    displayNameController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -113,7 +136,20 @@ class CompleteProfilePage extends GetView<AuthController> {
                       () => AppButton.primary(
                         text: 'Continue',
                         isLoading: controller.isLoading.value,
-                        onPressed: () {
+                        onPressed: () async {
+                          final name = displayNameController.text.trim();
+                          if (name.isNotEmpty) {
+                            final current = controller.currentUser.value;
+                            if (current != null) {
+                              controller.currentUser.value = current.copyWith(
+                                displayName: name,
+                              );
+                            }
+                            if (Get.isRegistered<ActiveProfileService>()) {
+                              await Get.find<ActiveProfileService>()
+                                  .syncWithAuthenticatedUser(displayName: name);
+                            }
+                          }
                           Get.offAllNamed(AppRoutes.home);
                         },
                       ),

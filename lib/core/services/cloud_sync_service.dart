@@ -24,6 +24,7 @@ import 'package:stream_hub/data/services/sync_service.dart';
 class CloudSyncService extends GetxService implements SyncService {
   static const String _kBoxKeyEnabled = 'cloud_sync_enabled';
   static const String _kBoxKeyLastSync = 'cloud_sync_last_time';
+  static const String _kBoxKeySyncedFavoriteIds = 'cloud_sync_favorite_ids';
 
   final FirebaseFirestore? _firestore;
   final fb_auth.FirebaseAuth? _auth;
@@ -201,9 +202,19 @@ class CloudSyncService extends GetxService implements SyncService {
         }
       }
 
-      // Merge Cloud into Local (If item in cloud is missing locally, add it)
+      final localFavs = await favRepo.getAll();
+      final localIds = localFavs.map((f) => f.id).toSet();
+      final db = _effectiveDb;
+      final prevSyncedRaw = db?.settingsBox.get(_kBoxKeySyncedFavoriteIds);
+      final prevSyncedIds = prevSyncedRaw is List
+          ? prevSyncedRaw.map((e) => e.toString()).toSet()
+          : <String>{};
+      final locallyRemovedIds = prevSyncedIds.difference(localIds);
+
+      // Merge Cloud into Local (skip items the user explicitly unfavorited locally since last sync)
       for (final entry in cloudMap.entries) {
-        final isFav = await favRepo.isFavorite(entry.key);
+        if (locallyRemovedIds.contains(entry.key)) continue;
+        final isFav = localIds.contains(entry.key) || await favRepo.isFavorite(entry.key);
         if (!isFav) {
           final m = entry.value;
           final item = MediaItem(
@@ -245,6 +256,10 @@ class CloudSyncService extends GetxService implements SyncService {
         'items': bundledItems,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
+      await db?.settingsBox.put(
+        _kBoxKeySyncedFavoriteIds,
+        updatedLocalFavs.map((f) => f.id).toList(),
+      );
     } catch (e) {
       _logger.warning('Failed to sync favorites: $e', tag: 'CloudSyncService');
     }
@@ -314,12 +329,17 @@ class CloudSyncService extends GetxService implements SyncService {
       // Merge Local into Cloud
       final currentLocal = await playbackRepo.getAllWatchSessions();
       final bundledSessions = currentLocal.map((session) {
+        final posMs = session.resumePosition.inMilliseconds;
+        final pct = session.completionPercentage;
+        final derivedDurationMs =
+            (posMs > 0 && pct > 0.0) ? (posMs / pct).round() : 0;
         return {
           'id': session.id,
           'itemId': session.itemId,
           'providerType': session.providerType,
-          'positionMs': session.resumePosition.inMilliseconds,
-          'completionPercentage': session.completionPercentage,
+          'positionMs': posMs,
+          'durationMs': derivedDurationMs,
+          'completionPercentage': pct,
           'updatedAt': session.updatedAt.toIso8601String(),
         };
       }).toList();

@@ -25,11 +25,11 @@ class RecentPage extends GetView<LiveTVController> {
           );
         }
 
-        if (controller.channels.isEmpty) {
+        if (controller.recentChannels.isEmpty) {
           return const EmptyLibrary(
             title: 'No Recent Activity',
             description:
-                'Browse channels to see your recent activity here.',
+                'Watch a channel to see your recent activity here.',
           );
         }
 
@@ -43,7 +43,7 @@ class RecentPage extends GetView<LiveTVController> {
                 ),
                 child: SectionHeader(
                   title: 'Recently Viewed',
-                  subtitle: '${controller.channels.length} channels',
+                  subtitle: '${controller.recentChannels.length} channels',
                 ),
               ),
             ),
@@ -58,7 +58,7 @@ class RecentPage extends GetView<LiveTVController> {
                 ),
                 delegate: SliverChildBuilderDelegate(
                   (context, index) {
-                    final item = controller.channels[index];
+                    final item = controller.recentChannels[index];
                     return ChannelCard(
                       channel: item,
                       onTap: () => Get.toNamed(
@@ -69,7 +69,7 @@ class RecentPage extends GetView<LiveTVController> {
                       showFavoriteButton: true,
                     );
                   },
-                  childCount: controller.channels.length,
+                  childCount: controller.recentChannels.length,
                 ),
               ),
             ),

@@ -85,9 +85,7 @@ class FreeTvSlotService extends GetxService {
   }
 
   void _updateVipStatus() {
-    if (SubscriptionGuard.isSubscribed) {
-      isVipActive.value = true;
-    }
+    isVipActive.value = SubscriptionGuard.isSubscribed;
   }
 
   Future<void> _loadFromBox() async {

@@ -13,17 +13,25 @@ import 'package:stream_hub/data/services/provider_session_local_service.dart';
 /// is never logged.
 class SessionCache {
   final ProviderSessionLocalService _localService;
-  final DataEncryption _encryption;
+  DataEncryption? _encryption;
   final Map<String, ProviderSession> _memory = {};
 
   SessionCache(this._localService, {DataEncryption? encryption})
-    : _encryption =
-          encryption ??
-          LocalDataObfuscator.fromSeed(DateTime.now().millisecondsSinceEpoch);
+    : _encryption = encryption;
+
+  Future<DataEncryption> _getEncryption() async {
+    final existing = _encryption;
+    if (existing != null) return existing;
+    final key = await _localService.getOrCreateEncryptionKey();
+    final created = LocalDataObfuscator(key);
+    _encryption = created;
+    return created;
+  }
 
   Future<void> saveProviderSession(ProviderSession session) async {
     _memory[session.providerId] = session;
-    await _localService.save(_encode(session));
+    final enc = await _getEncryption();
+    await _localService.save(_encode(session, enc));
   }
 
   Future<ProviderSession?> getProviderSession(String providerId) async {
@@ -33,14 +41,17 @@ class SessionCache {
     final model = await _localService.get(providerId);
     if (model == null) return null;
 
-    final session = _decode(model);
+    final enc = await _getEncryption();
+    final session = _decode(model, enc);
     _memory[providerId] = session;
     return session;
   }
 
   Future<List<ProviderSession>> getAllProviderSessions() async {
     final models = await _localService.getAll();
-    final sessions = models.map(_decode).toList();
+    if (models.isEmpty) return const [];
+    final enc = await _getEncryption();
+    final sessions = models.map((m) => _decode(m, enc)).toList();
     for (final session in sessions) {
       _memory[session.providerId] = session;
     }
@@ -57,7 +68,10 @@ class SessionCache {
     await _localService.clear();
   }
 
-  ProviderSessionCacheModel _encode(ProviderSession session) {
+  ProviderSessionCacheModel _encode(
+    ProviderSession session,
+    DataEncryption encryption,
+  ) {
     final data = <String, dynamic>{
       'sessionId': _safe(session.sessionId),
       'expiresAt': session.expiresAt?.toIso8601String(),
@@ -80,22 +94,22 @@ class SessionCache {
       'capSubtitles': session.capabilities.supportsSubtitles,
       'capAudioTracks': session.capabilities.supportsAudioTracks,
     };
-    data['headers'] = _encryptJson(session.headers);
-    data['cookies'] = _encryptJson(session.cookies);
+    data['headers'] = _encryptJson(session.headers, encryption);
+    data['cookies'] = _encryptJson(session.cookies, encryption);
     if (session.bearerToken != null) {
-      data['bearerToken'] = _encryption.encrypt(session.bearerToken!);
+      data['bearerToken'] = encryption.encrypt(session.bearerToken!);
     }
     if (session.macAddress != null) {
-      data['macAddress'] = _encryption.encrypt(session.macAddress!);
+      data['macAddress'] = encryption.encrypt(session.macAddress!);
     }
     if (session.portalToken != null) {
-      data['portalToken'] = _encryption.encrypt(session.portalToken!);
+      data['portalToken'] = encryption.encrypt(session.portalToken!);
     }
     if (session.username != null) {
-      data['username'] = _encryption.encrypt(session.username!);
+      data['username'] = encryption.encrypt(session.username!);
     }
     if (session.password != null) {
-      data['password'] = _encryption.encrypt(session.password!);
+      data['password'] = encryption.encrypt(session.password!);
     }
 
     return ProviderSessionCacheModel(
@@ -106,7 +120,10 @@ class SessionCache {
     );
   }
 
-  ProviderSession _decode(ProviderSessionCacheModel model) {
+  ProviderSession _decode(
+    ProviderSessionCacheModel model,
+    DataEncryption encryption,
+  ) {
     final data = model.data;
 
     final expiresAt = _parseDate(data['expiresAt'] as String?);
@@ -135,14 +152,14 @@ class SessionCache {
       providerId: model.providerId,
       providerType: MediaSourceType.values[model.providerTypeIndex],
       sessionId: model.sessionId,
-      cookies: _decryptJson(data['cookies'] as String?),
-      headers: _decryptJson(data['headers'] as String?),
-      bearerToken: _decryptOptional(data['bearerToken'] as String?),
-      macAddress: _decryptOptional(data['macAddress'] as String?),
+      cookies: _decryptJson(data['cookies'] as String?, encryption),
+      headers: _decryptJson(data['headers'] as String?, encryption),
+      bearerToken: _decryptOptional(data['bearerToken'] as String?, encryption),
+      macAddress: _decryptOptional(data['macAddress'] as String?, encryption),
       deviceId: data['deviceId'] as String?,
-      portalToken: _decryptOptional(data['portalToken'] as String?),
-      username: _decryptOptional(data['username'] as String?),
-      password: _decryptOptional(data['password'] as String?),
+      portalToken: _decryptOptional(data['portalToken'] as String?, encryption),
+      username: _decryptOptional(data['username'] as String?, encryption),
+      password: _decryptOptional(data['password'] as String?, encryption),
       expiresAt: expiresAt,
       userAgent: data['userAgent'] as String?,
       referer: data['referer'] as String?,
@@ -154,15 +171,15 @@ class SessionCache {
     );
   }
 
-  String _encryptJson(Map<String, String> map) {
+  String _encryptJson(Map<String, String> map, DataEncryption encryption) {
     if (map.isEmpty) return '';
-    return _encryption.encrypt(jsonEncode(map));
+    return encryption.encrypt(jsonEncode(map));
   }
 
-  Map<String, String> _decryptJson(String? cipher) {
+  Map<String, String> _decryptJson(String? cipher, DataEncryption encryption) {
     if (cipher == null || cipher.isEmpty) return const {};
     try {
-      final decoded = jsonDecode(_encryption.decrypt(cipher));
+      final decoded = jsonDecode(encryption.decrypt(cipher));
       if (decoded is Map) {
         return decoded.map(
           (key, value) => MapEntry(key.toString(), value.toString()),
@@ -174,10 +191,10 @@ class SessionCache {
     return const {};
   }
 
-  String? _decryptOptional(String? cipher) {
+  String? _decryptOptional(String? cipher, DataEncryption encryption) {
     if (cipher == null || cipher.isEmpty) return null;
     try {
-      return _encryption.decrypt(cipher);
+      return encryption.decrypt(cipher);
     } catch (_) {
       return null;
     }

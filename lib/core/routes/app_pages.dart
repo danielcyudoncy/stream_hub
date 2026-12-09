@@ -170,7 +170,12 @@ class AppPages {
     ),
     GetPage(
       name: AppRoutes.providerDetails,
-      page: () => const ProviderDetailsPage(providerId: ''),
+      page: () {
+        final id = Get.parameters['providerId'] ??
+            Get.parameters['id'] ??
+            (Get.arguments is String ? Get.arguments as String : '');
+        return ProviderDetailsPage(providerId: id);
+      },
       binding: ProviderManagerBinding(),
     ),
     GetPage(
@@ -244,6 +249,7 @@ class AppPages {
     GetPage(
       name: AppRoutes.moviesCategory,
       page: () => const MoviesCategoryPage(),
+      binding: MoviesBinding(),
     ),
     GetPage(
       name: AppRoutes.series,
@@ -264,6 +270,7 @@ class AppPages {
     GetPage(
       name: AppRoutes.seriesCategory,
       page: () => const SeriesCategoryPage(),
+      binding: SeriesBinding(),
     ),
 
     GetPage(

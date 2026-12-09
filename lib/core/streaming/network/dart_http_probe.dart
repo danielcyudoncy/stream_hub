@@ -81,7 +81,7 @@ class DartHttpProbe implements HttpProbe {
     Stopwatch stopwatch,
     bool followRedirects,
   ) async {
-    final client = createDohAwareHttpClient();
+    final client = createDohAwareHttpClient(allowInsecureCerts: true);
     try {
       client.connectionTimeout = timeout;
       final request = await client.headUrl(Uri.parse(url)).timeout(timeout);
@@ -102,7 +102,7 @@ class DartHttpProbe implements HttpProbe {
     Stopwatch stopwatch,
     bool followRedirects,
   ) async {
-    final client = createDohAwareHttpClient();
+    final client = createDohAwareHttpClient(allowInsecureCerts: true);
     try {
       client.connectionTimeout = timeout;
       final request = await client.getUrl(Uri.parse(url)).timeout(timeout);

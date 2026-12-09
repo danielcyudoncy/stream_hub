@@ -44,7 +44,7 @@ class CancellationToken {
 
 class XMLTVDownloadService {
   final LoggingService _logger;
-  final HttpClient _client = createDohAwareHttpClient();
+  final HttpClient _client = createDohAwareHttpClient(allowInsecureCerts: true);
 
   XMLTVDownloadService(this._logger);
 
@@ -236,6 +236,7 @@ class XMLTVDownloadService {
     );
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      await response.drain<void>();
       if (response.statusCode == 401) {
         throw AuthenticationException(
           message: 'Authentication required. Please check your credentials.',
@@ -302,30 +303,34 @@ class XMLTVDownloadService {
     bool isCompressed = false;
 
     try {
-      if (contentEncoding != null) {
-        final enc = contentEncoding.toLowerCase();
-        if (enc.contains('gzip')) {
-          content = utf8.decode(gzip.decode(bytes), allowMalformed: true);
-          isCompressed = true;
-          encoding = 'utf-8';
-        } else if (enc.contains('deflate')) {
+      final hasGzipMagic =
+          bytes.length >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b;
+      final fileName = uri.path.toLowerCase();
+      final isGzipFile = fileName.endsWith('.gz') || fileName.endsWith('.xml.gz');
+
+      // Note: dart:io HttpClient auto-uncompresses Content-Encoding: gzip/deflate
+      // by default, so only decode gzip when the payload still carries gzip magic
+      // bytes (e.g., raw .xml.gz files served without Content-Encoding).
+      if (hasGzipMagic) {
+        content = utf8.decode(gzip.decode(bytes), allowMalformed: true);
+        isCompressed = true;
+        encoding = 'utf-8';
+      } else if (contentEncoding != null &&
+          contentEncoding.toLowerCase().contains('deflate')) {
+        try {
           content = utf8.decode(zlib.decode(bytes), allowMalformed: true);
           isCompressed = true;
           encoding = 'utf-8';
-        } else {
+        } on FormatException {
           content = utf8.decode(bytes, allowMalformed: true);
           encoding = _detectEncoding(bytes);
         }
       } else {
-        final fileName = uri.path.toLowerCase();
-        if (fileName.endsWith('.gz') || fileName.endsWith('.xml.gz')) {
-          content = utf8.decode(gzip.decode(bytes), allowMalformed: true);
-          isCompressed = true;
-          encoding = 'utf-8';
-        } else {
-          content = utf8.decode(bytes, allowMalformed: true);
-          encoding = _detectEncoding(bytes);
-        }
+        content = utf8.decode(bytes, allowMalformed: true);
+        isCompressed = isGzipFile ||
+            (contentEncoding != null &&
+                contentEncoding.toLowerCase().contains('gzip'));
+        encoding = _detectEncoding(bytes);
       }
     } on FormatException catch (e) {
       throw ParsingException(

@@ -24,7 +24,7 @@ class DownloadProgress {
 
 class M3UDownloadService {
   final LoggingService _logger;
-  final HttpClient _client = createDohAwareHttpClient();
+  final HttpClient _client = createDohAwareHttpClient(allowInsecureCerts: true);
 
   M3UDownloadService(this._logger);
 

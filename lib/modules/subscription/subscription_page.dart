@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../core/constants/app_constants.dart';
@@ -582,9 +583,11 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 20),
-                // Developer / Testing Mode Card
-                _buildTestModeCard(context),
+                if (kDebugMode) ...[
+                  const SizedBox(height: 20),
+                  // Developer / Testing Mode Card (debug builds only)
+                  _buildTestModeCard(context),
+                ],
                 const SizedBox(height: 24),
               ],
             ),

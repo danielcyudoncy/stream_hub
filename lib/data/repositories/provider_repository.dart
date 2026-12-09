@@ -45,7 +45,8 @@ class ProviderRepository extends GetxService {
       final box = _dbService.providersBox;
       final List<dynamic> raw = box.values.toList();
       return raw
-          .map((e) => _mapFromHive(e as Map))
+          .whereType<Map>()
+          .map((e) => _mapFromHive(e))
           .whereType<ProviderModel>()
           .toList();
     } catch (e) {
@@ -147,11 +148,20 @@ class ProviderRepository extends GetxService {
       final id = map['id'] as String?;
       final name = map['name'] as String?;
       final providerTypeStr = map['providerType'] as String?;
+      if (id == null || name == null || providerTypeStr == null) return null;
+
+      final providerType = ProviderType.values.firstWhere(
+        (e) => e.name == providerTypeStr,
+        orElse: () => ProviderType.custom,
+      );
+
       var username = map['username'] as String?;
       var password = map['password'] as String?;
       var serverUrl = map['serverUrl'] as String?;
 
-      if (serverUrl != null && serverUrl.isNotEmpty) {
+      if (providerType == ProviderType.xtream &&
+          serverUrl != null &&
+          serverUrl.isNotEmpty) {
         final parts = XtreamUrlDetector.parse(serverUrl);
         if (parts != null) {
           serverUrl = parts.serverUrl;
@@ -176,13 +186,6 @@ class ProviderRepository extends GetxService {
       final accountStatus = map['accountStatus'] as String?;
       final accountIsTrial = map['accountIsTrial'] as bool?;
       final accountMaxConnections = map['accountMaxConnections'] as int?;
-
-      if (id == null || name == null || providerTypeStr == null) return null;
-
-      final providerType = ProviderType.values.firstWhere(
-        (e) => e.name == providerTypeStr,
-        orElse: () => ProviderType.custom,
-      );
 
       final status = statusStr != null
           ? ProviderStatus.values.firstWhere(

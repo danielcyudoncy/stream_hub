@@ -96,4 +96,32 @@ void main() {
     await service.setEnabled(true, owner: 'Y');
     expect(fake.calls, [true]);
   });
+
+  test('repeated setEnabled(false) for one owner does not release another owner',
+      () async {
+    await service.setEnabled(true, owner: 'KeepScreenOn#1');
+    await service.setEnabled(true, owner: 'PlayerController#1');
+    await service.setEnabled(false, owner: 'PlayerController#1');
+    await service.setEnabled(false, owner: 'PlayerController#1');
+    await service.setEnabled(false, owner: 'PlayerController#1');
+
+    expect(service.isActive, isTrue);
+    expect(fake.current, isTrue);
+    expect(fake.calls, [true]);
+
+    await service.setEnabled(false, owner: 'KeepScreenOn#1');
+    expect(service.isActive, isFalse);
+    expect(fake.calls, [true, false]);
+  });
+
+  test('concurrent acquire calls return true once platform lock engages',
+      () async {
+    final results = await Future.wait([
+      service.acquire(owner: 'first'),
+      service.acquire(owner: 'second'),
+    ]);
+    expect(results, [true, true]);
+    expect(service.isActive, isTrue);
+    expect(fake.calls, [true]);
+  });
 }

@@ -121,10 +121,13 @@ class MovieDetailsController extends GetxController {
     // Belt-and-suspenders: ensure any lingering claim is released when the
     // page is torn down even if stopInlinePlayback() did not run.
     unawaited(
-      _screenAwake.release(owner: 'MovieDetailsController.onClose'),
+      _screenAwake.setEnabled(false, owner: _wakeLockOwner),
     );
     super.onClose();
   }
+
+  late final String _wakeLockOwner =
+      'MovieDetailsController#${identityHashCode(this)}';
 
   ScreenAwakeService get _screenAwake => Get.isRegistered<ScreenAwakeService>()
       ? Get.find<ScreenAwakeService>()
@@ -439,13 +442,13 @@ class MovieDetailsController extends GetxController {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!isClosed) {
           isInlinePlayerActive.value = true;
-          _screenAwake.acquire(owner: 'MovieDetailsController.inline');
+          _screenAwake.setEnabled(true, owner: _wakeLockOwner);
         }
       });
       WidgetsBinding.instance.scheduleFrame();
     } else {
       isInlinePlayerActive.value = true;
-      _screenAwake.acquire(owner: 'MovieDetailsController.inline');
+      _screenAwake.setEnabled(true, owner: _wakeLockOwner);
     }
   }
 
@@ -502,7 +505,7 @@ class MovieDetailsController extends GetxController {
       DeviceOrientation.landscapeRight,
     ]);
     inlinePlayerController?.stop();
-    await _screenAwake.release(owner: 'MovieDetailsController.stopInlinePlayback');
+    await _screenAwake.setEnabled(false, owner: _wakeLockOwner);
   }
 
   void expandToFullscreen() {

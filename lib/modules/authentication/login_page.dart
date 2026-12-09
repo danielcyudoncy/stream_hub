@@ -14,11 +14,33 @@ import '../../../shared/widgets/tv_focusable.dart';
 import '../../../shared/widgets/tv_keyboard_aware_scroll_view.dart';
 import 'auth_controller.dart';
 
-class LoginPage extends GetView<AuthController> {
-  LoginPage({super.key});
+class LoginPage extends StatefulWidget {
+  const LoginPage({super.key});
 
+  @override
+  State<LoginPage> createState() => _LoginPageState();
+}
+
+class _LoginPageState extends State<LoginPage> {
+  late final AuthController controller;
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    controller = Get.find<AuthController>();
+    if (controller.lastEmail.value.isNotEmpty) {
+      emailController.text = controller.lastEmail.value;
+    }
+  }
+
+  @override
+  void dispose() {
+    emailController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,8 +57,6 @@ class LoginPage extends GetView<AuthController> {
         controller.loginAnonymously();
       });
     }
-
-    emailController.text = controller.lastEmail.value;
 
     return AppScaffold(
       title: 'Sign In',

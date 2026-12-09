@@ -222,12 +222,16 @@ class MultiViewController extends GetxController {
   Future<void> setChannelForSlot(int slotIndex, MediaItem channel) async {
     if (slotIndex < 0 || slotIndex >= 4) return;
 
-    // Stop existing player in slot if any
+    // Stop and dispose existing player in slot if any
     final existingCtrl = slotControllers[slotIndex];
     if (existingCtrl != null) {
       try {
-        existingCtrl.stop();
+        await existingCtrl.stop();
       } catch (_) {}
+      try {
+        existingCtrl.onClose();
+      } catch (_) {}
+      slotControllers[slotIndex] = null;
     }
 
     slots[slotIndex].value = channel;
@@ -263,6 +267,9 @@ class MultiViewController extends GetxController {
     if (ctrl != null) {
       try {
         ctrl.stop();
+      } catch (_) {}
+      try {
+        ctrl.onClose();
       } catch (_) {}
       slotControllers[slotIndex] = null;
     }
@@ -332,6 +339,8 @@ class MultiViewController extends GetxController {
         chosenEngine = PlaybackEngineKind.vlc;
       } else if (pref == PlaybackEnginePreference.ijk && IjkPlayerAdapter.isSupported) {
         chosenEngine = PlaybackEngineKind.ijk;
+      } else if (pref == PlaybackEnginePreference.mediaKit) {
+        chosenEngine = PlaybackEngineKind.mediaKit;
       } else if (ExoPlayerSurfaceViewAdapter.isSupported) {
         chosenEngine = PlaybackEngineKind.exoPlayer;
       }

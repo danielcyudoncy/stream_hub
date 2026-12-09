@@ -11,6 +11,7 @@ import 'package:stream_hub/core/media/enums/playback_state.dart';
 import 'package:stream_hub/core/media/enums/player_quality.dart';
 import 'package:stream_hub/core/media/player/buffer_info.dart';
 import 'package:stream_hub/core/media/player/error_classification.dart';
+import 'package:stream_hub/core/media/player/external_native_player_capable.dart';
 import 'package:stream_hub/core/media/player/playable_media_session.dart';
 import 'package:stream_hub/core/media/player/player_adapter.dart';
 import 'package:stream_hub/core/streaming/models/playable_session.dart';
@@ -34,7 +35,11 @@ import 'package:stream_hub/core/streaming/security/sensitive_data_redactor.dart'
 ///   it explicitly, and it is excluded from the automatic fallback chain.
 ///
 /// Platform support: Android only ([isSupported]).
-class IjkPlayerAdapter implements PlayerAdapter, StructuredErrorReporter {
+class IjkPlayerAdapter
+    implements
+        PlayerAdapter,
+        StructuredErrorReporter,
+        ExternalNativePlayerCapable {
   static const MethodChannel _launchChannel =
       MethodChannel('stream_hub/ijk_player_launch');
   static const MethodChannel _eventsChannel =
@@ -116,7 +121,7 @@ class IjkPlayerAdapter implements PlayerAdapter, StructuredErrorReporter {
     if (uri == null || !uri.isAbsolute) {
       throw Exception('Invalid stream URL: $url');
     }
-    _registerAndLaunch(
+    await _registerAndLaunch(
       url,
       session.stream.headers ?? const <String, String>{},
       title: session.metadata.title ?? session.mediaItem.title,
@@ -243,11 +248,13 @@ class IjkPlayerAdapter implements PlayerAdapter, StructuredErrorReporter {
     }
   }
 
-  Future<void> _invoke(String method, [Map<String, dynamic>? args]) async {
+  Future<bool> _invoke(String method, [Map<String, dynamic>? args]) async {
     try {
       await _launchChannel.invokeMethod<void>(method, args);
+      return true;
     } catch (e) {
       _logger.warning('IJK player $method failed', tag: 'Player', error: e);
+      return false;
     }
   }
 
@@ -331,10 +338,10 @@ class IjkPlayerAdapter implements PlayerAdapter, StructuredErrorReporter {
   Future<void> enterPictureInPicture() async {
     // IjkPlayer runs in an isolated native Android Activity (IjkPlayerActivity).
     // Attempt delegation via the launch channel; log diagnostic details if unsupported.
-    try {
-      await _invoke('enterPip');
+    final ok = await _invoke('enterPip');
+    if (ok) {
       _inPip = true;
-    } catch (e) {
+    } else {
       _logger.info(
         'Picture-in-Picture is not supported by the IJK player backend on this device/platform.',
         tag: 'Player',
@@ -393,6 +400,7 @@ class IjkPlayerAdapter implements PlayerAdapter, StructuredErrorReporter {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _eventsChannel.setMethodCallHandler(null);
     await _invoke('stop');
     await _stateController.close();
     await _positionController.close();

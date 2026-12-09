@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../../../core/routes/app_routes.dart';
@@ -16,15 +17,49 @@ import '../../../core/helpers/platform_helper.dart';
 import './constants/auth_constants.dart';
 import 'auth_controller.dart';
 
-class RegisterPage extends GetView<AuthController> {
-  RegisterPage({super.key});
+class RegisterPage extends StatefulWidget {
+  const RegisterPage({super.key});
 
+  @override
+  State<RegisterPage> createState() => _RegisterPageState();
+}
+
+class _RegisterPageState extends State<RegisterPage> {
+  late final AuthController controller;
   final fullNameController = TextEditingController();
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
   final confirmPasswordController = TextEditingController();
   final acceptedTerms = RxBool(false);
   final password = ''.obs;
+  late final TapGestureRecognizer _termsRecognizer;
+  late final TapGestureRecognizer _privacyRecognizer;
+
+  @override
+  void initState() {
+    super.initState();
+    controller = Get.find<AuthController>();
+    if (controller.lastEmail.value.isNotEmpty) {
+      emailController.text = controller.lastEmail.value;
+    }
+    _termsRecognizer = TapGestureRecognizer()
+      ..onTap = () => Get.toNamed(AppRoutes.termsOfService);
+    _privacyRecognizer = TapGestureRecognizer()
+      ..onTap = () => Get.toNamed(AppRoutes.privacyPolicy);
+  }
+
+  @override
+  void dispose() {
+    fullNameController.dispose();
+    emailController.dispose();
+    passwordController.dispose();
+    confirmPasswordController.dispose();
+    acceptedTerms.close();
+    password.close();
+    _termsRecognizer.dispose();
+    _privacyRecognizer.dispose();
+    super.dispose();
+  }
 
   double _calculatePasswordStrength(String password) {
     if (password.isEmpty) return 0.0;
@@ -60,8 +95,6 @@ class RegisterPage extends GetView<AuthController> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isTV = PlatformHelper.isTV;
-
-    emailController.text = controller.lastEmail.value;
 
     return AppScaffold(
       title: 'Create Account',
@@ -235,36 +268,31 @@ class RegisterPage extends GetView<AuthController> {
                                 },
                               ),
                               Expanded(
-                                child: GestureDetector(
-                                  onTap: () {
-                                    acceptedTerms.value = !acceptedTerms.value;
-                                  },
-                                  child: RichText(
-                                    text: TextSpan(
-                                      style: AppTypography.getCaption(
-                                        color: colorScheme.onSurface,
-                                      ),
-                                      children: [
-                                        const TextSpan(text: 'I agree to the '),
-                                        TextSpan(
-                                          text: 'Terms of Service',
-                                          style: const TextStyle(
-                                            color: AppColors.darkPrimary,
-                                            decoration:
-                                                TextDecoration.underline,
-                                          ),
-                                        ),
-                                        const TextSpan(text: ' and '),
-                                        TextSpan(
-                                          text: 'Privacy Policy',
-                                          style: const TextStyle(
-                                            color: AppColors.darkPrimary,
-                                            decoration:
-                                                TextDecoration.underline,
-                                          ),
-                                        ),
-                                      ],
+                                child: RichText(
+                                  text: TextSpan(
+                                    style: AppTypography.getCaption(
+                                      color: colorScheme.onSurface,
                                     ),
+                                    children: [
+                                      const TextSpan(text: 'I agree to the '),
+                                      TextSpan(
+                                        text: 'Terms of Service',
+                                        recognizer: _termsRecognizer,
+                                        style: const TextStyle(
+                                          color: AppColors.darkPrimary,
+                                          decoration: TextDecoration.underline,
+                                        ),
+                                      ),
+                                      const TextSpan(text: ' and '),
+                                      TextSpan(
+                                        text: 'Privacy Policy',
+                                        recognizer: _privacyRecognizer,
+                                        style: const TextStyle(
+                                          color: AppColors.darkPrimary,
+                                          decoration: TextDecoration.underline,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ),

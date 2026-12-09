@@ -43,7 +43,10 @@ import 'package:stream_hub/core/streaming/network/cookie_manager.dart';
 ///   initializes; the controller is created lazily by [playSession].
 class VlcPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
   /// Whether VLC is available on the current platform.
-  static bool get isSupported => Platform.isAndroid || Platform.isIOS;
+  ///
+  /// Android builds strip `libvlc.so` / `libvlcjni.so` in `android/app/build.gradle.kts`
+  /// packaging excludes, so VLC is only supported on iOS at runtime.
+  static bool get isSupported => Platform.isIOS;
 
   final bool _hardwareDecode;
   final LoggingService _logger;

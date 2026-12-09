@@ -182,6 +182,7 @@ class ExoPlayerSurfaceView(
 
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
+            updateKeepScreenOn()
             when (playbackState) {
                 Player.STATE_BUFFERING -> emitState("buffering")
                 Player.STATE_READY -> {
@@ -209,6 +210,7 @@ class ExoPlayerSurfaceView(
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            updateKeepScreenOn()
             if (player.playbackState == Player.STATE_READY) {
                 emitState(if (isPlaying) "playing" else "paused")
             }
@@ -433,6 +435,7 @@ class ExoPlayerSurfaceView(
                     try {
                         player.stop()
                     } catch (_: Throwable) {}
+                    updateKeepScreenOn()
                     result.success(null)
                 }
                 "getBufferInfo" -> {
@@ -695,9 +698,18 @@ class ExoPlayerSurfaceView(
         result.error("quality_not_found", "Quality not available: $quality", null)
     }
 
+    private fun updateKeepScreenOn() {
+        val active = !disposed &&
+            player.playWhenReady &&
+            (player.playbackState == Player.STATE_BUFFERING ||
+                player.playbackState == Player.STATE_READY)
+        playerView.keepScreenOn = active
+    }
+
     private fun disposeInternal() {
         if (disposed) return
         disposed = true
+        playerView.keepScreenOn = false
         activeInstances.remove(this)
         mainHandler.removeCallbacksAndMessages(null)
         channel.setMethodCallHandler(null)

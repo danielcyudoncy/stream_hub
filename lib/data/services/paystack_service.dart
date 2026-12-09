@@ -24,6 +24,9 @@ class PaystackService extends GetxService {
 
   String get publicKey => _publicKey;
   String get baseUrl => _baseUrl;
+  bool get isConfigured => _secretKey.isNotEmpty;
+
+  static const String _envSecretKey = String.fromEnvironment('PAYSTACK_SECRET_KEY');
 
   PaystackService({
     LoggingService? logger,
@@ -34,8 +37,23 @@ class PaystackService extends GetxService {
   })  : _logger = logger ?? (Get.isRegistered<LoggingService>() ? Get.find<LoggingService>() : LoggingService()),
         _client = client ?? createDohAwareHttpClient(),
         _baseUrl = baseUrl ?? AppConstants.paystackBaseUrl,
-        _secretKey = secretKey ?? 'sk_test_53b5f9e3a20bd364149168dbf9c9794961926691',
+        _secretKey = secretKey ?? _envSecretKey,
         _publicKey = publicKey ?? AppConstants.paystackPublicKey;
+
+  void _ensureConfigured() {
+    if (_secretKey.isEmpty) {
+      throw const NetworkException(
+        message: 'Paystack payment service is not configured for this build.',
+        code: 'PAYSTACK_NOT_CONFIGURED',
+      );
+    }
+  }
+
+  @override
+  void onClose() {
+    _client.close(force: true);
+    super.onClose();
+  }
 
   /// Initializes a transaction with Paystack.
   ///
@@ -49,6 +67,7 @@ class PaystackService extends GetxService {
     String? callbackUrl,
     Map<String, dynamic>? metadata,
   }) async {
+    _ensureConfigured();
     final effectiveRef = reference ?? 'SH_${DateTime.now().millisecondsSinceEpoch}';
     final effectiveCallback = callbackUrl ?? AppConstants.paystackCallbackUrl;
 
@@ -113,6 +132,7 @@ class PaystackService extends GetxService {
 
   /// Verifies a transaction by its reference.
   Future<PaystackVerifyResponse> verifyTransaction(String reference) async {
+    _ensureConfigured();
     _logger.info('Verifying Paystack transaction ref: $reference', tag: 'PaystackService');
     try {
       final uri = Uri.parse('$_baseUrl/transaction/verify/$reference');
@@ -152,6 +172,7 @@ class PaystackService extends GetxService {
 
   /// Fetches details for a given plan code.
   Future<Map<String, dynamic>> fetchPlan(String planCode) async {
+    _ensureConfigured();
     _logger.info('Fetching Paystack plan info: $planCode', tag: 'PaystackService');
     try {
       final uri = Uri.parse('$_baseUrl/plan/$planCode');
@@ -179,6 +200,7 @@ class PaystackService extends GetxService {
 
   /// Disables an active subscription on Paystack.
   Future<bool> disableSubscription({required String code, String? token}) async {
+    _ensureConfigured();
     _logger.info('Disabling Paystack subscription code: $code', tag: 'PaystackService');
     try {
       final uri = Uri.parse('$_baseUrl/subscription/disable');
@@ -213,6 +235,7 @@ class PaystackService extends GetxService {
 
   /// Generates a Paystack self-service manage subscription link.
   Future<String?> fetchSubscriptionManageLink(String subscriptionCode) async {
+    _ensureConfigured();
     _logger.info('Fetching manage link for subscription: $subscriptionCode', tag: 'PaystackService');
     try {
       final uri = Uri.parse('$_baseUrl/subscription/$subscriptionCode/manage/link');

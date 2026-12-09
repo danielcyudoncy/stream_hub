@@ -33,6 +33,7 @@ import 'package:stream_hub/core/streaming/resolver/stalker_stream_resolver.dart'
 import 'package:stream_hub/core/streaming/resolver/stream_resolver.dart';
 import 'package:stream_hub/core/streaming/resolver/xtream_stream_resolver.dart';
 import 'package:stream_hub/core/streaming/security/data_encryption.dart';
+import 'package:stream_hub/core/streaming/series/stalker_series_info_service.dart';
 import 'package:stream_hub/core/streaming/series/xtream_series_info_service.dart';
 import 'package:stream_hub/core/streaming/vod/xtream_vod_info_service.dart';
 import 'package:stream_hub/core/streaming/session/factories/bearer_server_provider_session_factory.dart';
@@ -72,8 +73,7 @@ class StreamEngineBinding extends Bindings {
         Get.find<ProviderSessionLocalService>(),
         encryption: Get.isRegistered<DataEncryption>()
             ? Get.find<DataEncryption>()
-            : LocalDataObfuscator.fromSeed(
-                DateTime.now().millisecondsSinceEpoch),
+            : null,
       ),
       permanent: true,
     );
@@ -121,6 +121,11 @@ class StreamEngineBinding extends Bindings {
 
     Get.put<XtreamSeriesInfoService>(
       XtreamSeriesInfoService(logger: Get.find<LoggingService>()),
+      permanent: true,
+    );
+
+    Get.put<StalkerSeriesInfoService>(
+      StalkerSeriesInfoService(logger: Get.find<LoggingService>()),
       permanent: true,
     );
 

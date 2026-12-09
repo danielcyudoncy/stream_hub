@@ -316,7 +316,7 @@ Future<(_FakePlayerAdapter, _FakeFavoriteRepository)> _startPlayer(
 /// Taps a player control icon, first re-revealing the controls overlay if the
 /// page's 4s auto-hide has already hidden it.
 Future<void> _tapIcon(WidgetTester tester, IconData icon) async {
-  if (find.byIcon(icon).evaluate().isEmpty) {
+  if (find.byIcon(icon).hitTestable().evaluate().isEmpty) {
     await tester.tap(
       find.byType(PlayerTouchGestureOverlay),
       warnIfMissed: false,
