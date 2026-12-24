@@ -268,6 +268,16 @@ class MediaKitPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
         return;
       }
 
+      // Do not tear down video playback or trigger backup/reconnect storms
+      // when the host audio device is unavailable (e.g. iOS Simulator).
+      if (errorStr.contains('could not open/initialize audio device')) {
+        _logger.warning(
+          'Audio device unavailable; continuing video playback without audio: $error',
+          tag: 'Player',
+        );
+        return;
+      }
+
       _setPlaybackState(PlaybackState.error);
       _errorController.add(
         _describePlayerError(error),
