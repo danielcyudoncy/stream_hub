@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:get/get.dart';
 import '../../../core/errors/exceptions.dart';
 import '../../../core/logging/logging_service.dart';
+import '../../../data/repositories/subscription_repository.dart';
 import '../../../data/services/firebase_service.dart';
 import '../constants/auth_constants.dart';
 import '../models/user_model.dart';
@@ -170,6 +171,9 @@ class AuthRepository extends GetxService {
     try {
       await _authService.logout();
       await _localStorage.clearAuthSession();
+      if (Get.isRegistered<SubscriptionRepository>()) {
+        await Get.find<SubscriptionRepository>().clearLocalState();
+      }
     } catch (e) {
       throw UnknownException(originalError: e);
     }
@@ -179,6 +183,9 @@ class AuthRepository extends GetxService {
     try {
       await _authService.deleteAccount();
       await _localStorage.clearAuthSession();
+      if (Get.isRegistered<SubscriptionRepository>()) {
+        await Get.find<SubscriptionRepository>().clearLocalState();
+      }
     } on ApplicationException {
       rethrow;
     } catch (e) {

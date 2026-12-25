@@ -126,7 +126,9 @@ class _SubscriptionPageState extends State<SubscriptionPage> {
                 Center(
                   child: Text(
                     isPaid
-                        ? 'Thank you for supporting StreamHub Pro. Your subscription is active and auto-renewing.'
+                        ? (sub.isAutoRenewing
+                              ? 'Thank you for supporting StreamHub Pro. Your subscription is active and auto-renewing.'
+                              : 'Auto-renewal is off. Your Premium access remains active until the end of your current billing cycle.')
                         : isTrial
                         ? 'Enjoy full access to all custom IPTV features. Subscribe anytime to keep uninterrupted access after your trial.'
                         : 'Connect your own M3U, Xtream Codes, and Stalker portals with full hardware acceleration and multi-screen support.',

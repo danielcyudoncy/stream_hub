@@ -23,7 +23,6 @@ class SubscriptionRemoteService extends GetxService {
     defaultValue: 'https://us-central1-stream-hub-fecfa.cloudfunctions.net',
   );
 
-  final PaystackService _paystackService;
   final FirebaseService? _firebaseService;
   final FirebaseFirestore? _firestore;
   final String? Function()? _currentUserIdProvider;
@@ -39,8 +38,7 @@ class SubscriptionRemoteService extends GetxService {
     LoggingService? logger,
     HttpClient? httpClient,
     String? functionsBaseUrl,
-  })  : _paystackService = paystackService ?? (Get.isRegistered<PaystackService>() ? Get.find<PaystackService>() : PaystackService()),
-        _firebaseService = firebaseService ?? (Get.isRegistered<FirebaseService>() ? Get.find<FirebaseService>() : null),
+  })  : _firebaseService = firebaseService ?? (Get.isRegistered<FirebaseService>() ? Get.find<FirebaseService>() : null),
         _firestore = firestore,
         _currentUserIdProvider = currentUserIdProvider,
         _logger = logger ?? (Get.isRegistered<LoggingService>() ? Get.find<LoggingService>() : LoggingService()),
@@ -122,7 +120,8 @@ class SubscriptionRemoteService extends GetxService {
     return authUid != null && authUid.isNotEmpty && authUid == userId;
   }
 
-  /// Initiates a transaction on Paystack for the subscription plan.
+  /// Initiates a transaction on Paystack via the authenticated Cloud Function.
+  /// Pricing and currency are determined strictly by the server-side plan catalog.
   Future<PaystackInitResponse> initializeSubscription({
     required String email,
     required String userId,
@@ -130,112 +129,86 @@ class SubscriptionRemoteService extends GetxService {
     int? amount,
   }) async {
     final effectivePlan = planCode ?? AppConstants.paystackDefaultPlanCode;
-    final effectiveAmount = amount ?? AppConstants.paystackDefaultPlanAmount;
-
-    if (!_paystackService.isConfigured) {
-      final idToken = await _getFirebaseIdToken();
-      if (idToken != null && idToken.isNotEmpty) {
-        final json = await _postCloudFunction(
-          'initializePaystackTransaction',
-          {
-            'email': email,
-            'amount': effectiveAmount,
-            'planCode': effectivePlan,
-          },
-          idToken,
-        );
-        return PaystackInitResponse.fromJson(json);
-      }
+    final idToken = await _getFirebaseIdToken();
+    if (idToken == null || idToken.isEmpty) {
+      throw const AuthenticationException(
+        message: 'Please sign in before starting a subscription checkout.',
+        code: 'AUTH_REQUIRED',
+      );
     }
 
-    return await _paystackService.initializeTransaction(
-      email: email,
-      amount: effectiveAmount,
-      planCode: effectivePlan,
-      metadata: {
-        'user_id': userId,
-        'app': AppConstants.appName,
+    final json = await _postCloudFunction(
+      'initializePaystackTransaction',
+      {
+        'email': email,
+        'planCode': effectivePlan,
       },
+      idToken,
     );
+    return PaystackInitResponse.fromJson(json);
   }
 
-  /// Verifies transaction on Paystack and converts it into a canonical [SubscriptionModel].
+  /// Verifies a Paystack transaction via the authenticated Cloud Function and
+  /// returns the server-persisted [SubscriptionModel].
   Future<SubscriptionModel?> verifyAndBuildSubscription({
     required String reference,
     required String userId,
     required String email,
   }) async {
-    if (!_paystackService.isConfigured) {
-      final idToken = await _getFirebaseIdToken();
-      if (idToken != null && idToken.isNotEmpty) {
-        final json = await _postCloudFunction(
-          'verifyPaystackTransaction',
-          {'reference': reference},
-          idToken,
-        );
-        final subMap = json['subscription'] as Map<String, dynamic>?;
-        if (subMap != null) {
-          return SubscriptionModel.fromJson(subMap);
-        }
-        return null;
-      }
+    final idToken = await _getFirebaseIdToken();
+    if (idToken == null || idToken.isEmpty) {
+      throw const AuthenticationException(
+        message: 'Please sign in before verifying a payment.',
+        code: 'AUTH_REQUIRED',
+      );
     }
 
-    final verifyRes = await _paystackService.verifyTransaction(reference);
-    if (!verifyRes.isSuccessful) {
+    final json = await _postCloudFunction(
+      'verifyPaystackTransaction',
+      {'reference': reference},
+      idToken,
+    );
+    final subMap = json['subscription'] as Map<String, dynamic>?;
+    if (subMap != null) {
+      return SubscriptionModel.fromJson(subMap);
+    }
+    return null;
+  }
+
+  /// Requests a one-time server-enforced 30-day free trial for the signed-in user.
+  Future<SubscriptionModel?> grantTrialSubscription() async {
+    final idToken = await _getFirebaseIdToken();
+    if (idToken == null || idToken.isEmpty) return null;
+
+    try {
+      final json = await _postCloudFunction(
+        'grantTrialSubscription',
+        const <String, dynamic>{},
+        idToken,
+      );
+      final subMap = json['subscription'] as Map<String, dynamic>?;
+      if (subMap != null) {
+        return SubscriptionModel.fromJson(subMap);
+      }
+      return null;
+    } catch (e) {
       _logger.warning(
-        'Transaction verification returned non-success status: ${verifyRes.transactionStatus}',
+        'Failed to request server trial subscription',
         tag: 'SubscriptionRemoteService',
+        error: e,
       );
       return null;
     }
-
-    final now = DateTime.now();
-    // Default 30-day monthly cycle for PLN_e4jdnvxfa9khg47
-    final expiryDate = now.add(const Duration(days: 30));
-
-    final subscription = SubscriptionModel(
-      userId: userId,
-      email: email,
-      status: SubscriptionStatus.active,
-      tier: SubscriptionTier.premium,
-      planCode: verifyRes.planCode ?? AppConstants.paystackDefaultPlanCode,
-      planName: AppConstants.paystackDefaultPlanName,
-      amount: verifyRes.amount ?? AppConstants.paystackDefaultPlanAmount,
-      currency: verifyRes.currency ?? AppConstants.paystackDefaultPlanCurrency,
-      interval: AppConstants.paystackDefaultPlanInterval,
-      subscriptionCode: verifyRes.subscriptionCode,
-      customerCode: verifyRes.customerCode,
-      reference: reference,
-      startDate: verifyRes.paidAt ?? now,
-      expiryDate: expiryDate,
-      createdAt: now,
-      updatedAt: now,
-      isAutoRenewing: true,
-    );
-
-    // Save to Firestore in background if available
-    await syncToFirestore(subscription);
-
-    return subscription;
   }
 
-  /// Synchronizes subscription document to Firestore under users/{userId}/subscription
+  /// Deprecated: Firestore security rules deny client writes to
+  /// `/users/{userId}/subscription/{document=**}`. All writes happen server-side
+  /// via Cloud Functions / Paystack webhooks.
   Future<void> syncToFirestore(SubscriptionModel subscription) async {
-    final firestore = _effectiveFirestore;
-    if (firestore == null || !_canAccessRemoteUser(subscription.userId)) return;
-
-    try {
-      await firestore
-          .collection('users')
-          .doc(subscription.userId)
-          .collection('subscription')
-          .doc('current')
-          .set(subscription.toJson(), SetOptions(merge: true));
-      _logger.info('Subscription successfully synced to Firestore', tag: 'SubscriptionRemoteService');
-    } catch (e) {
-      _logger.warning('Failed to sync subscription to Firestore', tag: 'SubscriptionRemoteService', error: e);
-    }
+    _logger.debug(
+      'Skipping client Firestore write for subscription (server-managed)',
+      tag: 'SubscriptionRemoteService',
+    );
   }
 
   /// Reads remote subscription state from Firestore.
@@ -260,45 +233,41 @@ class SubscriptionRemoteService extends GetxService {
     return null;
   }
 
-  /// Disables recurring subscription via Paystack API if subscription code is present.
+  /// Disables recurring subscription via Cloud Function using the user's
+  /// server-stored subscription code and Paystack email_token.
   Future<bool> disableSubscription({required String subscriptionCode, String? token}) async {
     try {
-      if (!_paystackService.isConfigured) {
-        final idToken = await _getFirebaseIdToken();
-        if (idToken != null && idToken.isNotEmpty) {
-          final json = await _postCloudFunction(
-            'disablePaystackSubscription',
-            {
-              'code': subscriptionCode,
-              if (token != null && token.isNotEmpty) 'token': token,
-            },
-            idToken,
-          );
-          return json['success'] == true;
-        }
+      final idToken = await _getFirebaseIdToken();
+      if (idToken == null || idToken.isEmpty) {
+        return false;
       }
-      return await _paystackService.disableSubscription(code: subscriptionCode, token: token);
+      final json = await _postCloudFunction(
+        'disablePaystackSubscription',
+        {
+          if (token != null && token.isNotEmpty) 'token': token,
+        },
+        idToken,
+      );
+      return json['success'] == true;
     } catch (e) {
       _logger.warning('Failed to disable subscription via Paystack', tag: 'SubscriptionRemoteService', error: e);
       return false;
     }
   }
 
-  /// Generates a customer management link on Paystack.
+  /// Generates a customer management link via Cloud Function.
   Future<String?> getManageLink(String subscriptionCode) async {
     try {
-      if (!_paystackService.isConfigured) {
-        final idToken = await _getFirebaseIdToken();
-        if (idToken != null && idToken.isNotEmpty) {
-          final json = await _postCloudFunction(
-            'getPaystackManageLink',
-            {'code': subscriptionCode},
-            idToken,
-          );
-          return json['link'] as String?;
-        }
+      final idToken = await _getFirebaseIdToken();
+      if (idToken == null || idToken.isEmpty) {
+        return null;
       }
-      return await _paystackService.fetchSubscriptionManageLink(subscriptionCode);
+      final json = await _postCloudFunction(
+        'getPaystackManageLink',
+        const <String, dynamic>{},
+        idToken,
+      );
+      return json['link'] as String?;
     } catch (e) {
       _logger.warning('Failed to fetch manage link from Paystack', tag: 'SubscriptionRemoteService', error: e);
       return null;

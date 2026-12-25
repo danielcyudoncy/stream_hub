@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/errors/exceptions.dart';
@@ -23,6 +25,10 @@ abstract class SubscriptionRepository {
   Future<void> cancelSubscription();
   Future<String?> getManageLink();
   Future<void> refresh();
+  Future<void> savePendingCheckout({required String reference, required String email});
+  ({String reference, String email})? getPendingCheckout();
+  Future<void> clearPendingCheckout();
+  Future<void> clearLocalState();
 }
 
 class SubscriptionRepositoryImpl extends GetxService implements SubscriptionRepository {
@@ -34,6 +40,7 @@ class SubscriptionRepositoryImpl extends GetxService implements SubscriptionRepo
       StreamController<SubscriptionModel>.broadcast();
 
   SubscriptionModel _currentSubscription = SubscriptionModel.free(userId: '', email: '');
+  StreamSubscription<User?>? _authSub;
 
   SubscriptionRepositoryImpl({
     SubscriptionLocalService? localService,
@@ -59,21 +66,52 @@ class SubscriptionRepositoryImpl extends GetxService implements SubscriptionRepo
   void onInit() {
     super.onInit();
     _loadInitialState();
+    _listenToAuthChanges();
+  }
+
+  void _listenToAuthChanges() {
+    try {
+      if (Firebase.apps.isEmpty) return;
+      _authSub?.cancel();
+      _authSub = FirebaseAuth.instance.authStateChanges().listen((user) async {
+        final nextUid = (user != null && user.uid.isNotEmpty)
+            ? user.uid
+            : SubscriptionRemoteService.localUserId;
+        if (nextUid == SubscriptionRemoteService.localUserId) {
+          if (_currentSubscription.userId != SubscriptionRemoteService.localUserId) {
+            await clearLocalState();
+          }
+          return;
+        }
+        if (_currentSubscription.userId != nextUid) {
+          await getSubscription(forceRefresh: true);
+        }
+      });
+    } catch (_) {
+      // Safe no-op when Firebase is unavailable (tests / offline desktop).
+    }
   }
 
   Future<void> _loadInitialState() async {
+    final userId = _getEffectiveUserId();
     final cached = await _localService.getSubscription();
-    if (cached != null) {
+    if (cached != null && cached.userId == userId) {
       _updateCurrent(cached);
     } else {
-      // First time launch: Start 30-day VIP Free Trial!
-      final userId = _getEffectiveUserId();
-      final trialSub = SubscriptionModel.trial(userId: userId, email: '');
-      await _localService.saveSubscription(trialSub);
-      _updateCurrent(trialSub);
-      if (userId != SubscriptionRemoteService.localUserId) {
-        _remoteService.syncToFirestore(trialSub);
+      if (cached != null && cached.userId != userId) {
+        await _localService.clearSubscription(cached.userId);
       }
+      // Do not mint local infinite trials; signed-in users claim their
+      // one-time trial from the server Cloud Function in getSubscription().
+      if (userId != SubscriptionRemoteService.localUserId) {
+        final serverTrial = await _remoteService.grantTrialSubscription();
+        if (serverTrial != null) {
+          await _localService.saveSubscription(serverTrial);
+          _updateCurrent(serverTrial);
+          return;
+        }
+      }
+      _updateCurrent(SubscriptionModel.free(userId: userId, email: ''));
     }
   }
 
@@ -94,19 +132,24 @@ class SubscriptionRepositoryImpl extends GetxService implements SubscriptionRepo
 
   @override
   Future<SubscriptionModel> getSubscription({bool forceRefresh = false}) async {
-    // 1. Return cached instantly (offline-first)
-    if (!forceRefresh && _currentSubscription.status != SubscriptionStatus.none) {
+    final userId = _getEffectiveUserId();
+
+    // 1. Return cached instantly only if it belongs to the current user (no cross-user leak).
+    if (!forceRefresh &&
+        _currentSubscription.userId == userId &&
+        _currentSubscription.status != SubscriptionStatus.none) {
       return _currentSubscription;
     }
 
     final local = await _localService.getSubscription();
-    if (local != null) {
+    if (local != null && local.userId == userId) {
       _updateCurrent(local);
       if (!forceRefresh) return local;
+    } else if (local != null && local.userId != userId) {
+      await _localService.clearSubscription(local.userId);
     }
 
     // 2. Refresh from Firestore if signed in and available
-    final userId = _getEffectiveUserId();
     final isSignedIn = userId != SubscriptionRemoteService.localUserId;
     if (isSignedIn) {
       final remote = await _remoteService.fetchFromFirestore(userId);
@@ -115,17 +158,23 @@ class SubscriptionRepositoryImpl extends GetxService implements SubscriptionRepo
         _updateCurrent(remote);
         return remote;
       }
+
+      // 3. Request one-time server-enforced 30-day free trial if none exists remotely.
+      if (_currentSubscription.userId != userId ||
+          _currentSubscription.status == SubscriptionStatus.none) {
+        final serverTrial = await _remoteService.grantTrialSubscription();
+        if (serverTrial != null) {
+          await _localService.saveSubscription(serverTrial);
+          _updateCurrent(serverTrial);
+          return serverTrial;
+        }
+      }
     }
 
-    // 3. If neither local nor remote exists, grant the 30-day VIP trial
-    if (_currentSubscription.status == SubscriptionStatus.none) {
-      final trialSub = SubscriptionModel.trial(userId: userId, email: '');
-      await _localService.saveSubscription(trialSub);
-      if (isSignedIn) {
-        await _remoteService.syncToFirestore(trialSub);
-      }
-      _updateCurrent(trialSub);
-      return trialSub;
+    if (_currentSubscription.userId != userId) {
+      final freeSub = SubscriptionModel.free(userId: userId, email: '');
+      _updateCurrent(freeSub);
+      return freeSub;
     }
 
     return _currentSubscription;
@@ -182,12 +231,18 @@ class SubscriptionRepositoryImpl extends GetxService implements SubscriptionRepo
 
   @override
   Future<void> activateOwnerVip() async {
+    if (!kDebugMode) {
+      _logger.warning(
+        'Ignored local Owner VIP activation in non-debug build',
+        tag: 'SubscriptionRepository',
+      );
+      return;
+    }
     final userId = _getEffectiveUserId();
     final ownerSub = SubscriptionModel.ownerVip(userId: userId);
     await _localService.saveSubscription(ownerSub);
-    await _remoteService.syncToFirestore(ownerSub);
     _updateCurrent(ownerSub);
-    _logger.info('Owner Lifetime VIP activated successfully', tag: 'SubscriptionRepository');
+    _logger.info('Owner Lifetime VIP activated locally (debug mode)', tag: 'SubscriptionRepository');
   }
 
   @override
@@ -195,7 +250,6 @@ class SubscriptionRepositoryImpl extends GetxService implements SubscriptionRepo
     final userId = _getEffectiveUserId();
     final freeSub = SubscriptionModel.free(userId: userId, email: '');
     await _localService.saveSubscription(freeSub);
-    await _remoteService.syncToFirestore(freeSub);
     _updateCurrent(freeSub);
     _logger.info('Deactivated Owner VIP; reverted to Free tier', tag: 'SubscriptionRepository');
   }
@@ -204,17 +258,52 @@ class SubscriptionRepositoryImpl extends GetxService implements SubscriptionRepo
   Future<void> cancelSubscription() async {
     _logger.info('Cancelling subscription auto-renewal', tag: 'SubscriptionRepository');
     final subCode = _currentSubscription.subscriptionCode;
-    if (subCode != null && subCode.isNotEmpty) {
-      await _remoteService.disableSubscription(subscriptionCode: subCode);
+    if (subCode == null || subCode.isEmpty) {
+      throw const ValidationException(
+        message: 'Subscription details are still syncing. Please refresh status or use the manage link in your Paystack receipt email to cancel auto-renewal.',
+      );
+    }
+
+    final disabled = await _remoteService.disableSubscription(
+      subscriptionCode: subCode,
+    );
+    if (!disabled) {
+      throw const NetworkException(
+        message: 'Could not cancel recurring billing on Paystack. Please use the manage link in your receipt email.',
+      );
     }
 
     final updated = _currentSubscription.copyWith(
+      status: SubscriptionStatus.cancelled,
       isAutoRenewing: false,
       updatedAt: DateTime.now(),
     );
     await _localService.saveSubscription(updated);
-    await _remoteService.syncToFirestore(updated);
     _updateCurrent(updated);
+  }
+
+  @override
+  Future<void> savePendingCheckout({
+    required String reference,
+    required String email,
+  }) =>
+      _localService.savePendingCheckout(reference: reference, email: email);
+
+  @override
+  ({String reference, String email})? getPendingCheckout() =>
+      _localService.getPendingCheckout();
+
+  @override
+  Future<void> clearPendingCheckout() => _localService.clearPendingCheckout();
+
+  @override
+  Future<void> clearLocalState() async {
+    final prevUserId = _currentSubscription.userId;
+    await _localService.clearSubscription(prevUserId.isNotEmpty ? prevUserId : null);
+    _updateCurrent(SubscriptionModel.free(
+      userId: SubscriptionRemoteService.localUserId,
+      email: '',
+    ));
   }
 
   @override
@@ -231,6 +320,7 @@ class SubscriptionRepositoryImpl extends GetxService implements SubscriptionRepo
 
   @override
   void onClose() {
+    _authSub?.cancel();
     _subscriptionStreamController.close();
     super.onClose();
   }

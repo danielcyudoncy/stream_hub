@@ -9,44 +9,38 @@ import '../../core/logging/logging_service.dart';
 import '../../core/network/doh_http_client.dart';
 import '../models/subscription/paystack_transaction_response.dart';
 
-/// Service responsible for communicating directly with Paystack REST APIs.
+/// Holds non-secret Paystack client configuration.
 ///
-/// Follows StreamHub Pro core principles:
-/// - Robust error logging and diagnostics via [LoggingService].
-/// - DoH-aware HTTP client with timeout handling.
-/// - Never fails silently.
+/// All authenticated Paystack API operations (initialize, verify, cancel,
+/// manage link) execute exclusively inside Firebase Cloud Functions so the
+/// Paystack secret key is never shipped in client binaries.
 class PaystackService extends GetxService {
   final LoggingService _logger;
   final HttpClient _client;
   final String _baseUrl;
-  final String _secretKey;
   final String _publicKey;
 
   String get publicKey => _publicKey;
   String get baseUrl => _baseUrl;
-  bool get isConfigured => _secretKey.isNotEmpty;
 
-  static const String _envSecretKey = String.fromEnvironment('PAYSTACK_SECRET_KEY');
+  /// Always false on clients: secret-key operations must go through Cloud Functions.
+  bool get isConfigured => false;
 
   PaystackService({
     LoggingService? logger,
     HttpClient? client,
     String? baseUrl,
-    String? secretKey,
     String? publicKey,
   })  : _logger = logger ?? (Get.isRegistered<LoggingService>() ? Get.find<LoggingService>() : LoggingService()),
         _client = client ?? createDohAwareHttpClient(),
         _baseUrl = baseUrl ?? AppConstants.paystackBaseUrl,
-        _secretKey = secretKey ?? _envSecretKey,
         _publicKey = publicKey ?? AppConstants.paystackPublicKey;
 
   void _ensureConfigured() {
-    if (_secretKey.isEmpty) {
-      throw const NetworkException(
-        message: 'Paystack payment service is not configured for this build.',
-        code: 'PAYSTACK_NOT_CONFIGURED',
-      );
-    }
+    throw const NetworkException(
+      message: 'Direct client Paystack API calls are disabled. Use the subscription backend.',
+      code: 'PAYSTACK_SERVER_ONLY',
+    );
   }
 
   @override
@@ -96,7 +90,6 @@ class PaystackService extends GetxService {
       final request = await _client.postUrl(uri).timeout(AppConstants.connectTimeout);
       
       request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_secretKey');
       request.add(utf8.encode(jsonEncode(body)));
 
       final response = await request.close().timeout(AppConstants.receiveTimeout);
@@ -139,7 +132,6 @@ class PaystackService extends GetxService {
       final request = await _client.getUrl(uri).timeout(AppConstants.connectTimeout);
       
       request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_secretKey');
 
       final response = await request.close().timeout(AppConstants.receiveTimeout);
       final responseBody = await utf8.decodeStream(response);
@@ -179,7 +171,6 @@ class PaystackService extends GetxService {
       final request = await _client.getUrl(uri).timeout(AppConstants.connectTimeout);
       
       request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_secretKey');
 
       final response = await request.close().timeout(AppConstants.receiveTimeout);
       final responseBody = await utf8.decodeStream(response);
@@ -207,7 +198,6 @@ class PaystackService extends GetxService {
       final request = await _client.postUrl(uri).timeout(AppConstants.connectTimeout);
       
       request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_secretKey');
 
       final body = <String, dynamic>{'code': code};
       if (token != null && token.isNotEmpty) {
@@ -242,7 +232,6 @@ class PaystackService extends GetxService {
       final request = await _client.getUrl(uri).timeout(AppConstants.connectTimeout);
       
       request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_secretKey');
 
       final response = await request.close().timeout(AppConstants.receiveTimeout);
       final responseBody = await utf8.decodeStream(response);

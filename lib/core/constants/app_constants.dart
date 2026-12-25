@@ -5,12 +5,14 @@ class AppConstants {
   static const String appBuildNumber = '1';
   static const String developerName = 'StreamHub Pro Team';
   static const String appWebsite = 'https://streamhub-pro-website.web.app';
-  static const String defaultUpdateManifestUrl = 'https://streamhub-pro-website.web.app/api/version.json';
+  static const String defaultUpdateManifestUrl =
+      'https://streamhub-pro-website.web.app/api/version.json';
 
   // Remote Config Keys for App Updates
   static const String keyRemoteConfigLatestVersionCode = 'latest_version_code';
   static const String keyRemoteConfigLatestVersionName = 'latest_version_name';
-  static const String keyRemoteConfigMinSupportedVersionCode = 'min_supported_version_code';
+  static const String keyRemoteConfigMinSupportedVersionCode =
+      'min_supported_version_code';
   static const String keyRemoteConfigApkDownloadUrl = 'apk_download_url';
   static const String keyRemoteConfigReleaseNotes = 'release_notes';
   static const String keyRemoteConfigForceUpdate = 'force_update';
@@ -32,13 +34,16 @@ class AppConstants {
 
   // Paystack Configuration
   static const String paystackBaseUrl = 'https://api.paystack.co';
-  static const String paystackPublicKey = 'pk_test_6beb8956c581da3b4444a0b39ceae17bd1251e72';
+  static const String paystackPublicKey =
+      'pk_live_bc64bec12b9eceec5742bbbfffae32affb2cac93';
   static const String paystackDefaultPlanCode = 'PLN_e4jdnvxfa9khg47';
   static const String paystackDefaultPlanName = 'Premium Account';
-  static const int paystackDefaultPlanAmount = 100000; // 100,000 kobo = ₦1,000.00
+  static const int paystackDefaultPlanAmount =
+      100000; // 100,000 kobo = ₦1,000.00
   static const String paystackDefaultPlanCurrency = 'NGN';
   static const String paystackDefaultPlanInterval = 'monthly';
-  static const String paystackCallbackUrl = 'https://standard.paystack.co/close';
+  static const String paystackCallbackUrl =
+      'https://standard.paystack.co/close';
 
   // Settings Keys
   static const String keyThemeMode = 'theme_mode';
@@ -66,8 +71,7 @@ class AppConstants {
   static const Duration connectTimeout = Duration(seconds: 15);
   static const Duration receiveTimeout = Duration(seconds: 15);
 
-  // Owner Master Security (One-way salted SHA-256 hash of Master PIN)
-  static const String ownerMasterPinHash = '754c843a4027bb66647b671de436e7afe781bb4e8700b234f43d098680d4abe2';
+  // Owner Master Security (Debug-only builds supply OWNER_MASTER_PIN_HASH via --dart-define)
   static const String keyDeveloperModeUnlocked = 'developer_mode_unlocked';
 
   // Validation
