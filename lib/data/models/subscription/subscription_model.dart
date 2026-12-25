@@ -81,7 +81,7 @@ class SubscriptionModel {
     );
   }
 
-  /// Factory for a 30-day VIP free trial for new users
+  /// Factory for a 30-day VIP free trial matching the server Cloud Function schema.
   factory SubscriptionModel.trial({
     required String userId,
     required String email,
@@ -94,8 +94,8 @@ class SubscriptionModel {
       email: email,
       status: SubscriptionStatus.trial,
       tier: SubscriptionTier.premium,
-      planCode: 'TRIAL_30_DAYS',
-      planName: '30-Day VIP Free Trial',
+      planCode: 'FREE_TRIAL_30D',
+      planName: '30-Day Free Trial',
       amount: 0,
       currency: 'NGN',
       interval: 'trial',
@@ -132,12 +132,18 @@ class SubscriptionModel {
     );
   }
 
-  /// Whether the subscription or trial is currently active and within its valid date range
+  /// Whether the subscription or trial is currently active and within its valid date range.
+  ///
+  /// A cancelled paid subscription retains access until its paid [expiryDate] passes.
   bool get isActive {
+    final now = DateTime.now();
+    if (status == SubscriptionStatus.cancelled) {
+      return expiryDate != null && now.isBefore(expiryDate!);
+    }
     if (status != SubscriptionStatus.active && status != SubscriptionStatus.trial) {
       return false;
     }
-    if (expiryDate != null && DateTime.now().isAfter(expiryDate!)) {
+    if (expiryDate != null && now.isAfter(expiryDate!)) {
       return false;
     }
     return true;

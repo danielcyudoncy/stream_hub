@@ -16,13 +16,43 @@ const DEFAULT_PLAN_CURRENCY = "NGN";
 const DEFAULT_PLAN_INTERVAL = "monthly";
 const SUBSCRIPTION_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 
+interface PlanDefinition {
+  planCode: string;
+  planName: string;
+  amount: number;
+  currency: string;
+  interval: string;
+  durationMs: number;
+}
+
+const PLAN_CATALOG: Record<string, PlanDefinition> = {
+  [DEFAULT_PLAN_CODE]: {
+    planCode: DEFAULT_PLAN_CODE,
+    planName: DEFAULT_PLAN_NAME,
+    amount: DEFAULT_PLAN_AMOUNT,
+    currency: DEFAULT_PLAN_CURRENCY,
+    interval: DEFAULT_PLAN_INTERVAL,
+    durationMs: SUBSCRIPTION_DURATION_MS,
+  },
+};
+
+function resolvePlan(rawPlanCode: unknown): PlanDefinition | null {
+  const code =
+    typeof rawPlanCode === "string" && rawPlanCode.trim()
+      ? rawPlanCode.trim()
+      : DEFAULT_PLAN_CODE;
+  return PLAN_CATALOG[code] ?? null;
+}
+
 interface PaystackVerifyData {
   status?: string;
   reference?: string;
   amount?: number;
   currency?: string;
   paid_at?: string;
-  plan?: string | {plan_code?: string};
+  next_payment_date?: string;
+  email_token?: string;
+  plan?: string | {plan_code?: string; amount?: number; currency?: string};
   subscription_code?: string;
   customer?: {
     email?: string;
@@ -32,6 +62,13 @@ interface PaystackVerifyData {
     user_id?: string;
   };
 }
+
+const DEFAULT_CALLBACK_URL = "https://standard.paystack.co/close";
+const ALLOWED_CALLBACK_URLS = new Set<string>([
+  DEFAULT_CALLBACK_URL,
+  "https://streamhub-pro-website.web.app",
+  "https://streamhub-pro-website.web.app/subscription/callback",
+]);
 
 interface SubscriptionDocument {
   userId: string;
@@ -61,6 +98,64 @@ function subscriptionDocRef(userId: string) {
     .doc("current");
 }
 
+function paystackSecretDocRef(userId: string) {
+  // Top-level server-only collection (default-deny in firestore.rules)
+  return db.collection("paystack_subscriptions").doc(userId);
+}
+
+function paystackReferenceDocRef(reference: string) {
+  // Top-level server-only collection (default-deny in firestore.rules)
+  return db.collection("paystack_references").doc(reference);
+}
+
+function paystackCustomerDocRef(customerCode: string) {
+  // Top-level server-only collection mapping Paystack customer_code -> uid.
+  return db.collection("paystack_customers").doc(customerCode);
+}
+
+function extractPlanCodeFromPaystack(data: PaystackVerifyData): string {
+  const rawPlan = data.plan;
+  if (typeof rawPlan === "string" && rawPlan.trim()) {
+    return rawPlan.trim();
+  }
+  if (rawPlan && typeof rawPlan === "object" && rawPlan.plan_code?.trim()) {
+    return rawPlan.plan_code.trim();
+  }
+  return DEFAULT_PLAN_CODE;
+}
+
+function validatePaystackPayment(data: PaystackVerifyData): {
+  ok: true;
+  plan: PlanDefinition;
+} | {
+  ok: false;
+  reason: string;
+} {
+  const planCode = extractPlanCodeFromPaystack(data);
+  const plan = PLAN_CATALOG[planCode];
+  if (!plan) {
+    return {ok: false, reason: `Unsupported plan code: ${planCode}`};
+  }
+  const planObj = typeof data.plan === "object" && data.plan ? data.plan : null;
+  const rawCurrency = data.currency ?? planObj?.currency ?? "";
+  const currency = rawCurrency.trim().toUpperCase();
+  if (currency !== plan.currency) {
+    return {
+      ok: false,
+      reason: `Unexpected currency: ${currency || "missing"}`,
+    };
+  }
+  const rawAmount =
+    typeof data.amount === "number" ? data.amount : planObj?.amount;
+  if (typeof rawAmount !== "number" || rawAmount < plan.amount) {
+    return {
+      ok: false,
+      reason: `Payment amount (${rawAmount ?? "missing"}) is below required amount (${plan.amount})`,
+    };
+  }
+  return {ok: true, plan};
+}
+
 function extractBearerToken(authHeader: string | undefined): string | null {
   if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return null;
@@ -69,42 +164,57 @@ function extractBearerToken(authHeader: string | undefined): string | null {
   return token.length > 0 ? token : null;
 }
 
+function isValidReferenceId(reference: string): boolean {
+  return (
+    /^[A-Za-z0-9._-]{4,128}$/.test(reference) &&
+    reference !== "." &&
+    reference !== ".."
+  );
+}
+
 function buildActiveSubscriptionDoc(params: {
   userId: string;
   email: string;
   data: PaystackVerifyData;
-  existingCreatedAt?: string;
+  plan: PlanDefinition;
+  existing?: Partial<SubscriptionDocument>;
 }): SubscriptionDocument {
   const now = new Date();
   const paidAt = params.data.paid_at ? new Date(params.data.paid_at) : now;
   const validStart = Number.isNaN(paidAt.getTime()) ? now : paidAt;
-  const expiry = new Date(validStart.getTime() + SUBSCRIPTION_DURATION_MS);
-
-  const rawPlan = params.data.plan;
-  const planCode =
-    typeof rawPlan === "string"
-      ? rawPlan
-      : rawPlan?.plan_code ?? DEFAULT_PLAN_CODE;
+  const nextPayment = params.data.next_payment_date
+    ? new Date(params.data.next_payment_date)
+    : null;
+  const expiry =
+    nextPayment && !Number.isNaN(nextPayment.getTime()) && nextPayment > validStart
+      ? nextPayment
+      : new Date(validStart.getTime() + params.plan.durationMs);
 
   return {
     userId: params.userId,
     email: params.data.customer?.email ?? params.email,
     status: "active",
     tier: "premium",
-    planCode,
-    planName: DEFAULT_PLAN_NAME,
-    amount:
-      typeof params.data.amount === "number"
-        ? params.data.amount
-        : DEFAULT_PLAN_AMOUNT,
-    currency: params.data.currency ?? DEFAULT_PLAN_CURRENCY,
-    interval: DEFAULT_PLAN_INTERVAL,
-    subscriptionCode: params.data.subscription_code ?? null,
-    customerCode: params.data.customer?.customer_code ?? null,
-    reference: params.data.reference ?? null,
+    planCode: params.plan.planCode,
+    planName: params.plan.planName,
+    amount: params.data.amount ?? params.plan.amount,
+    currency: (params.data.currency ?? params.plan.currency).toUpperCase(),
+    interval: params.plan.interval,
+    subscriptionCode:
+      params.data.subscription_code?.trim() ||
+      params.existing?.subscriptionCode ||
+      null,
+    customerCode:
+      params.data.customer?.customer_code?.trim() ||
+      params.existing?.customerCode ||
+      null,
+    reference:
+      params.data.reference?.trim() ||
+      params.existing?.reference ||
+      null,
     startDate: validStart.toISOString(),
     expiryDate: expiry.toISOString(),
-    createdAt: params.existingCreatedAt ?? now.toISOString(),
+    createdAt: params.existing?.createdAt ?? now.toISOString(),
     updatedAt: now.toISOString(),
     isAutoRenewing: true,
   };
@@ -144,7 +254,12 @@ export const paystackWebhook = onRequest(
     }
 
     const signature = req.get("x-paystack-signature");
-    const rawBody = req.rawBody ?? Buffer.from(JSON.stringify(req.body ?? {}));
+    const rawBody = req.rawBody;
+    if (!rawBody) {
+      logger.warn("Rejected Paystack webhook missing rawBody");
+      res.status(400).json({error: "Missing raw request body"});
+      return;
+    }
     if (
       !verifyPaystackSignature(rawBody, signature, paystackSecretKey.value())
     ) {
@@ -154,31 +269,82 @@ export const paystackWebhook = onRequest(
     }
 
     const event = req.body?.event as string | undefined;
-    const data = (req.body?.data ?? {}) as PaystackVerifyData & {
-      email_token?: string;
-    };
-    const userId = data.metadata?.user_id?.trim();
+    const data = (req.body?.data ?? {}) as PaystackVerifyData;
+    let userId = data.metadata?.user_id?.trim() ?? "";
+    const customerCode = data.customer?.customer_code?.trim() ?? "";
+
+    // Paystack often omits metadata.user_id on subscription.* events; resolve
+    // the Firebase uid from the server-only customer mapping saved at checkout.
+    if (!userId && customerCode) {
+      const custSnap = await paystackCustomerDocRef(customerCode).get();
+      userId = (custSnap.data()?.userId as string | undefined)?.trim() ?? "";
+    }
 
     if (!userId) {
-      logger.info(`Paystack webhook ${event ?? "unknown"} missing metadata.user_id`);
+      logger.info(`Paystack webhook ${event ?? "unknown"} missing userId mapping`);
       res.status(200).json({received: true, skipped: "missing user_id"});
       return;
     }
 
     const docRef = subscriptionDocRef(userId);
     const existingSnap = await docRef.get();
-    const existingCreatedAt = existingSnap.data()?.createdAt as
-      | string
+    const existingData = existingSnap.data() as
+      | Partial<SubscriptionDocument>
       | undefined;
 
     if (event === "charge.success" || event === "subscription.create") {
+      const validation = validatePaystackPayment(data);
+      if (!validation.ok) {
+        logger.warn(
+          `Rejected Paystack webhook (${event}) for user ${userId}: ${validation.reason}`
+        );
+        res.status(200).json({received: true, skipped: validation.reason});
+        return;
+      }
+
       const subscription = buildActiveSubscriptionDoc({
         userId,
         email: data.customer?.email ?? "",
         data,
-        existingCreatedAt,
+        plan: validation.plan,
+        existing: existingData,
       });
       await docRef.set(subscription, {merge: true});
+
+      if (customerCode) {
+        await paystackCustomerDocRef(customerCode).set(
+          {userId, updatedAt: new Date().toISOString()},
+          {merge: true}
+        );
+      }
+
+      // Store Paystack email_token server-side so cancellation works securely.
+      if (data.email_token?.trim() || data.subscription_code?.trim()) {
+        await paystackSecretDocRef(userId).set(
+          {
+            ...(data.subscription_code?.trim()
+              ? {subscriptionCode: data.subscription_code.trim()}
+              : {}),
+            ...(data.email_token?.trim()
+              ? {emailToken: data.email_token.trim()}
+              : {}),
+            updatedAt: new Date().toISOString(),
+          },
+          {merge: true}
+        );
+      }
+
+      if (data.reference?.trim()) {
+        await paystackReferenceDocRef(data.reference.trim()).set(
+          {
+            userId,
+            consumedAt: new Date().toISOString(),
+            source: `webhook:${event}`,
+          },
+          {merge: true}
+        );
+      }
+
       logger.info(`Activated subscription via webhook for user ${userId}`);
     } else if (
       event === "subscription.disable" ||
@@ -228,8 +394,8 @@ export const verifyPaystackTransaction = onRequest(
 
     const reference =
       typeof req.body?.reference === "string" ? req.body.reference.trim() : "";
-    if (!reference) {
-      res.status(400).json({error: "Transaction reference is required"});
+    if (!reference || !isValidReferenceId(reference)) {
+      res.status(400).json({error: "A valid transaction reference is required"});
       return;
     }
 
@@ -259,28 +425,102 @@ export const verifyPaystackTransaction = onRequest(
     }
 
     const metaUid = payload.data.metadata?.user_id?.trim();
-    if (metaUid && metaUid !== decoded.uid) {
+    if (!metaUid || metaUid !== decoded.uid) {
       res.status(403).json({
         error: "Transaction does not belong to the authenticated user",
       });
       return;
     }
 
-    const docRef = subscriptionDocRef(decoded.uid);
-    const existingSnap = await docRef.get();
-    const existingCreatedAt = existingSnap.data()?.createdAt as
-      | string
-      | undefined;
+    const validation = validatePaystackPayment(payload.data);
+    if (!validation.ok) {
+      logger.warn(
+        `Rejected verifyPaystackTransaction for ${decoded.uid}: ${validation.reason}`
+      );
+      res.status(400).json({error: validation.reason});
+      return;
+    }
 
-    const subscription = buildActiveSubscriptionDoc({
-      userId: decoded.uid,
-      email: decoded.email ?? "",
-      data: payload.data,
-      existingCreatedAt,
+    const refDoc = paystackReferenceDocRef(reference);
+    const docRef = subscriptionDocRef(decoded.uid);
+
+    const txResult = await db.runTransaction(async (tx) => {
+      const [refSnap, existingSnap] = await Promise.all([
+        tx.get(refDoc),
+        tx.get(docRef),
+      ]);
+
+      if (refSnap.exists) {
+        const ownerUid = refSnap.data()?.userId as string | undefined;
+        if (ownerUid && ownerUid !== decoded.uid) {
+          return {conflict: true as const};
+        }
+        // Idempotent replay by the same owner: return current state without
+        // overwriting cancelled/expired status back to active.
+        if (existingSnap.exists && existingSnap.data()) {
+          return {
+            conflict: false as const,
+            subscription: existingSnap.data() as SubscriptionDocument,
+          };
+        }
+      }
+
+      const existingData = existingSnap.data() as
+        | Partial<SubscriptionDocument>
+        | undefined;
+      const subscription = buildActiveSubscriptionDoc({
+        userId: decoded.uid,
+        email: decoded.email ?? "",
+        data: payload.data!,
+        plan: validation.plan,
+        existing: existingData,
+      });
+
+      tx.set(refDoc, {
+        userId: decoded.uid,
+        consumedAt: new Date().toISOString(),
+        amount: subscription.amount,
+        currency: subscription.currency,
+        planCode: subscription.planCode,
+        source: "verify",
+      });
+      tx.set(docRef, subscription, {merge: true});
+      const verifiedCustomerCode =
+        payload.data?.customer?.customer_code?.trim() ?? "";
+      if (verifiedCustomerCode) {
+        tx.set(
+          paystackCustomerDocRef(verifiedCustomerCode),
+          {userId: decoded.uid, updatedAt: new Date().toISOString()},
+          {merge: true}
+        );
+      }
+      if (payload.data?.email_token?.trim() || payload.data?.subscription_code?.trim()) {
+        tx.set(
+          paystackSecretDocRef(decoded.uid),
+          {
+            ...(payload.data?.subscription_code?.trim()
+              ? {subscriptionCode: payload.data.subscription_code.trim()}
+              : {}),
+            ...(payload.data?.email_token?.trim()
+              ? {emailToken: payload.data.email_token.trim()}
+              : {}),
+            updatedAt: new Date().toISOString(),
+          },
+          {merge: true}
+        );
+      }
+
+      return {conflict: false as const, subscription};
     });
 
-    await docRef.set(subscription, {merge: true});
-    res.status(200).json({subscription});
+    if (txResult.conflict) {
+      res.status(403).json({
+        error: "Transaction reference has already been redeemed",
+      });
+      return;
+    }
+
+    res.status(200).json({subscription: txResult.subscription});
   }
 );
 
@@ -375,22 +615,21 @@ export const initializePaystackTransaction = onRequest(
       typeof req.body?.email === "string"
         ? req.body.email.trim().toLowerCase()
         : decoded.email?.toLowerCase() ?? "";
-    const amount =
-      typeof req.body?.amount === "number"
-        ? req.body.amount
-        : DEFAULT_PLAN_AMOUNT;
-    const planCode =
-      typeof req.body?.planCode === "string" && req.body.planCode.trim()
-        ? req.body.planCode.trim()
-        : DEFAULT_PLAN_CODE;
-    const reference =
-      typeof req.body?.reference === "string" && req.body.reference.trim()
-        ? req.body.reference.trim()
-        : `SH_${Date.now()}`;
-    const callbackUrl =
-      typeof req.body?.callbackUrl === "string" && req.body.callbackUrl.trim()
+    const plan = resolvePlan(req.body?.planCode);
+    if (!plan) {
+      res.status(400).json({error: "Unsupported subscription plan"});
+      return;
+    }
+    // Always generate the checkout reference server-side to avoid collisions
+    // or invalid Firestore document IDs.
+    const reference = `SH_${Date.now()}_${crypto.randomBytes(6).toString("hex")}`;
+    const rawCallbackUrl =
+      typeof req.body?.callbackUrl === "string"
         ? req.body.callbackUrl.trim()
-        : "https://standard.paystack.co/close";
+        : "";
+    const callbackUrl = ALLOWED_CALLBACK_URLS.has(rawCallbackUrl)
+      ? rawCallbackUrl
+      : DEFAULT_CALLBACK_URL;
 
     if (!emailRaw) {
       res.status(400).json({error: "Email is required"});
@@ -407,8 +646,9 @@ export const initializePaystackTransaction = onRequest(
         },
         body: JSON.stringify({
           email: emailRaw,
-          amount,
-          plan: planCode,
+          amount: plan.amount,
+          currency: plan.currency,
+          plan: plan.planCode,
           reference,
           callback_url: callbackUrl,
           metadata: {
@@ -451,24 +691,35 @@ export const disablePaystackSubscription = onRequest(
     }
 
     const docRef = subscriptionDocRef(decoded.uid);
-    const snap = await docRef.get();
-    const existingCode = snap.data()?.subscriptionCode as string | undefined;
-    const code =
-      typeof req.body?.code === "string" && req.body.code.trim()
-        ? req.body.code.trim()
-        : existingCode ?? "";
-    const token =
+    const [snap, secretSnap] = await Promise.all([
+      docRef.get(),
+      paystackSecretDocRef(decoded.uid).get(),
+    ]);
+    // Strictly bind cancellation to the authenticated user's stored code.
+    const code = (
+      (snap.data()?.subscriptionCode as string | undefined) ??
+      (secretSnap.data()?.subscriptionCode as string | undefined) ??
+      ""
+    ).trim();
+    const storedEmailToken = (
+      (secretSnap.data()?.emailToken as string | undefined) ?? ""
+    ).trim();
+    const clientToken =
       typeof req.body?.token === "string" ? req.body.token.trim() : "";
+    const token = storedEmailToken || clientToken;
 
     if (!code) {
-      res.status(400).json({error: "Subscription code is required"});
+      res.status(404).json({error: "No active subscription code found"});
+      return;
+    }
+    if (!token) {
+      res.status(400).json({
+        error: "Paystack email token is unavailable for this subscription. Please use the manage link in your Paystack receipt email.",
+      });
       return;
     }
 
-    const body: Record<string, string> = {code};
-    if (token) {
-      body.token = token;
-    }
+    const body: Record<string, string> = {code, token};
 
     const paystackResp = await fetch(
       "https://api.paystack.co/subscription/disable",
@@ -530,10 +781,10 @@ export const getPaystackManageLink = onRequest(
     }
 
     const snap = await subscriptionDocRef(decoded.uid).get();
-    const storedCode = snap.data()?.subscriptionCode as string | undefined;
-    const code =
-      storedCode ??
-      (typeof req.body?.code === "string" ? req.body.code.trim() : "");
+    // Strictly bind manage link lookup to the authenticated user's stored code.
+    const code = (
+      (snap.data()?.subscriptionCode as string | undefined) ?? ""
+    ).trim();
     if (!code) {
       res.status(404).json({error: "No subscription code found"});
       return;

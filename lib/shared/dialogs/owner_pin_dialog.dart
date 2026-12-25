@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
-import 'package:stream_hub/core/constants/app_constants.dart';
 import 'package:stream_hub/core/theme/app_colors.dart';
 import 'package:stream_hub/core/theme/app_radius.dart';
 import 'package:stream_hub/core/theme/app_spacing.dart';
@@ -20,12 +20,16 @@ class OwnerPinDialog extends StatefulWidget {
     this.message = 'Enter the secret 4-digit Master PIN to verify app ownership.',
   });
 
-  /// Displays the Owner PIN Dialog and returns [true] if the correct Master PIN was entered.
+  /// Displays the Owner PIN Dialog and returns [true] if verified.
+  ///
+  /// Disabled in release builds so no client-side PIN can bypass server
+  /// subscription entitlements.
   static Future<bool> show({
     BuildContext? context,
     String title = '👑 Owner Master Verification',
     String message = 'Enter the secret 4-digit Master PIN to verify app ownership.',
   }) async {
+    if (!kDebugMode) return false;
     final ctx = context ?? Get.context;
     if (ctx == null) return false;
     final result = await showDialog<bool>(
@@ -65,11 +69,20 @@ class _OwnerPinDialogState extends State<OwnerPinDialog> {
       return;
     }
 
+    const configuredHash = String.fromEnvironment('OWNER_MASTER_PIN_HASH');
+    if (!kDebugMode || configuredHash.isEmpty) {
+      setState(() {
+        _errorMessage = 'Owner PIN verification is disabled in this build.';
+        _pinController.clear();
+      });
+      return;
+    }
+
     const salt = 'streamhub_owner_secret_salt_';
     final bytes = utf8.encode(salt + entered);
     final hash = sha256.convert(bytes).toString();
 
-    if (hash == AppConstants.ownerMasterPinHash) {
+    if (hash == configuredHash) {
       Navigator.of(context).pop(true);
     } else {
       setState(() {

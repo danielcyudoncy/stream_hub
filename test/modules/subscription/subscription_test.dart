@@ -125,6 +125,37 @@ void main() {
       expect(sub.daysRemaining, 0);
     });
 
+    test('Cancelled paid subscription stays active until expiryDate passes', () {
+      final now = DateTime.now();
+      final futureExpiry = now.add(const Duration(days: 15));
+      final pastExpiry = now.subtract(const Duration(days: 1));
+
+      final cancelledActive = SubscriptionModel(
+        userId: 'u1',
+        email: 'u1@test.com',
+        status: SubscriptionStatus.cancelled,
+        tier: SubscriptionTier.premium,
+        planCode: 'PLN_e4jdnvxfa9khg47',
+        planName: 'Premium Account',
+        amount: 100000,
+        currency: 'NGN',
+        interval: 'monthly',
+        startDate: now.subtract(const Duration(days: 15)),
+        expiryDate: futureExpiry,
+        isAutoRenewing: false,
+        createdAt: now.subtract(const Duration(days: 15)),
+        updatedAt: now,
+      );
+
+      expect(cancelledActive.isActive, isTrue);
+      expect(cancelledActive.isPremium, isTrue);
+      expect(cancelledActive.isAutoRenewing, isFalse);
+
+      final cancelledExpired = cancelledActive.copyWith(expiryDate: pastExpiry);
+      expect(cancelledExpired.isActive, isFalse);
+      expect(cancelledExpired.isPremium, isFalse);
+    });
+
     test('SubscriptionModel.copyWith updates isAutoRenewing state correctly', () {
       final now = DateTime.now();
       final sub = SubscriptionModel(
@@ -253,7 +284,7 @@ void main() {
       expect(spyFirestore.collectionCallCount, 0);
     });
 
-    test('SubscriptionRepositoryImpl skips Firestore when signed out (local_user)', () async {
+    test('SubscriptionRepositoryImpl keeps signed-out users on Free tier (no local infinite trial)', () async {
       final localService = _InMemorySubscriptionLocalService();
       final spyRemote = _SpySubscriptionRemoteService();
 
@@ -263,11 +294,34 @@ void main() {
       );
 
       final sub = await repo.getSubscription();
-      expect(sub.userId, SubscriptionRemoteService.localUserId);
-      expect(sub.isTrial, isTrue);
-      expect(localService.saved?.userId, SubscriptionRemoteService.localUserId);
+      expect(sub.status, SubscriptionStatus.none);
+      expect(sub.isPremium, isFalse);
+      expect(sub.isTrial, isFalse);
+      expect(localService.saved, isNull);
       expect(spyRemote.fetchCalls, 0);
       expect(spyRemote.syncCalls, 0);
+    });
+
+    test('PaystackService never exposes secret-key direct client mode', () {
+      final service = PaystackService();
+      expect(service.isConfigured, isFalse);
+    });
+
+    test('SubscriptionRepositoryImpl clears cached subscription belonging to another user', () async {
+      final localService = _InMemorySubscriptionLocalService();
+      localService.saved = SubscriptionModel.trial(userId: 'user_a', email: 'a@test.com');
+      final spyRemote = _SpySubscriptionRemoteService();
+
+      final repo = SubscriptionRepositoryImpl(
+        localService: localService,
+        remoteService: spyRemote,
+      );
+
+      // Current session is signed out (local_user), so user_a's cached trial must not leak.
+      final sub = await repo.getSubscription();
+      expect(sub.userId, SubscriptionRemoteService.localUserId);
+      expect(sub.isPremium, isFalse);
+      expect(localService.saved, isNull);
     });
   });
 }
@@ -306,6 +360,11 @@ class _InMemorySubscriptionLocalService extends SubscriptionLocalService {
   @override
   Future<void> saveSubscription(SubscriptionModel subscription) async {
     saved = subscription;
+  }
+
+  @override
+  Future<void> clearSubscription([String? userId]) async {
+    saved = null;
   }
 }
 

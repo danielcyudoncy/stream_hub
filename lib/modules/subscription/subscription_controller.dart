@@ -42,6 +42,13 @@ class SubscriptionController extends GetxController {
   @override
   void onInit() {
     super.onInit();
+    final pending = _repository.getPendingCheckout();
+    if (pending != null) {
+      activeReference.value = pending.reference;
+      if (pending.email.isNotEmpty) {
+        userEmail.value = pending.email;
+      }
+    }
     _loadSubscription();
     _streamSub = _repository.watchSubscription().listen((updated) {
       subscription.value = updated;
@@ -96,6 +103,10 @@ class SubscriptionController extends GetxController {
       }
 
       activeReference.value = ref;
+      await _repository.savePendingCheckout(
+        reference: ref,
+        email: effectiveEmail,
+      );
 
       final uri = Uri.parse(authUrl);
       if (await canLaunchUrl(uri)) {
@@ -153,6 +164,8 @@ class SubscriptionController extends GetxController {
       );
 
       subscription.value = activated;
+      activeReference.value = '';
+      await _repository.clearPendingCheckout();
       successMessage.value = 'Welcome to StreamHub Pro Premium!';
 
       Get.snackbar(
@@ -184,7 +197,6 @@ class SubscriptionController extends GetxController {
   Future<void> refreshStatus() async {
     isLoading.value = true;
     try {
-      await _repository.refresh();
       final updated = await _repository.getSubscription(forceRefresh: true);
       subscription.value = updated;
     } finally {
