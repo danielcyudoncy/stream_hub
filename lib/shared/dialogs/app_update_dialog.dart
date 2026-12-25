@@ -9,7 +9,7 @@ import '../../core/theme/app_typography.dart';
 import '../../data/models/app_update_info.dart';
 import '../widgets/tv_focusable.dart';
 
-class AppUpdateDialog extends StatelessWidget {
+class AppUpdateDialog extends StatefulWidget {
   final AppUpdateInfo updateInfo;
 
   const AppUpdateDialog({
@@ -24,6 +24,38 @@ class AppUpdateDialog extends StatelessWidget {
       AppUpdateDialog(updateInfo: updateInfo),
       barrierDismissible: !updateInfo.forceUpdate,
     );
+  }
+
+  @override
+  State<AppUpdateDialog> createState() => _AppUpdateDialogState();
+}
+
+class _AppUpdateDialogState extends State<AppUpdateDialog>
+    with WidgetsBindingObserver {
+  AppUpdateInfo get updateInfo => widget.updateInfo;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (!Get.isRegistered<AppUpdateService>()) return;
+    final updateService = Get.find<AppUpdateService>();
+    updateService.onAppResumed(updateInfo).then((updated) {
+      if (updated && mounted && (Get.isDialogOpen ?? false)) {
+        Get.back();
+      }
+    });
   }
 
   @override
@@ -60,7 +92,8 @@ class AppUpdateDialog extends StatelessWidget {
               child: Obx(() {
                 final status = updateService.status.value;
                 final isDownloading = status == AppUpdateStatus.downloading;
-                final isInstalling = status == AppUpdateStatus.installing || status == AppUpdateStatus.downloaded;
+                final isInstalling = status == AppUpdateStatus.installing;
+                final isDownloaded = status == AppUpdateStatus.downloaded;
 
                 return Column(
                   mainAxisSize: MainAxisSize.min,
@@ -120,12 +153,15 @@ class AppUpdateDialog extends StatelessWidget {
                     ] else if (isInstalling) ...[
                       AppSpacing.heightMD,
                       _buildInstallingIndicator(context, colorScheme),
+                    ] else if (isDownloaded) ...[
+                      AppSpacing.heightMD,
+                      _buildReadyToInstallBanner(context, colorScheme),
                     ] else if (status == AppUpdateStatus.error) ...[
                       AppSpacing.heightMD,
                       _buildErrorBanner(context, updateService.errorMessage.value),
                     ],
                     AppSpacing.heightLG,
-                    _buildActions(context, colorScheme, updateService, isDownloading, isInstalling),
+                    _buildActions(context, colorScheme, updateService, isDownloading, isInstalling, isDownloaded),
                   ],
                 );
               }),
@@ -354,6 +390,29 @@ class AppUpdateDialog extends StatelessWidget {
     );
   }
 
+  Widget _buildReadyToInstallBanner(BuildContext context, ColorScheme colorScheme) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: colorScheme.primary.withValues(alpha: 0.1),
+        borderRadius: AppRadius.small,
+        border: Border.all(color: colorScheme.primary.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.install_mobile_rounded, color: colorScheme.primary, size: 22),
+          AppSpacing.widthSM,
+          Expanded(
+            child: Text(
+              'Update downloaded. Tap Retry Install to finish, or use Open in Browser if Android blocked the update.',
+              style: AppTypography.getCaption(color: colorScheme.onSurface),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildErrorBanner(BuildContext context, String error) {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.sm),
@@ -383,7 +442,11 @@ class AppUpdateDialog extends StatelessWidget {
     AppUpdateService service,
     bool isDownloading,
     bool isInstalling,
+    bool isDownloaded,
   ) {
+    final hasDownloadedApk =
+        (service.lastDownloadedApkPath.value ?? '').isNotEmpty;
+
     return Wrap(
       alignment: WrapAlignment.end,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -412,7 +475,7 @@ class AppUpdateDialog extends StatelessWidget {
             ),
           ),
         ],
-        if (!isInstalling && updateInfo.apkUrl.isNotEmpty)
+        if (updateInfo.apkUrl.isNotEmpty)
           TvFocusable(
             onTap: () async {
               await service.openInBrowser(updateInfo.apkUrl);
@@ -438,40 +501,49 @@ class AppUpdateDialog extends StatelessWidget {
               ),
             ),
           ),
-        if (!isInstalling)
-          TvFocusable(
-            autofocus: true,
-            onTap: isDownloading
-                ? null
-                : () async {
+        TvFocusable(
+          autofocus: true,
+          onTap: isDownloading
+              ? null
+              : () async {
+                  if (hasDownloadedApk && (isDownloaded || isInstalling || service.status.value == AppUpdateStatus.error)) {
+                    await service.retryInstall();
+                  } else {
                     await service.startDownloadAndInstall(updateInfo);
-                  },
-            borderRadius: AppRadius.medium,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl, vertical: AppSpacing.sm),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(colors: AppColors.primaryGradient),
-                borderRadius: AppRadius.medium,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    isDownloading ? Icons.hourglass_top_rounded : Icons.download_rounded,
-                    color: Colors.white,
-                    size: 20,
-                  ),
-                  AppSpacing.widthXS,
-                  Text(
-                    isDownloading
-                        ? '${(service.downloadProgress.value * 100).toInt()}% Downloading...'
-                        : 'Install In-App (~25.9 MB)',
-                    style: AppTypography.getBody(color: Colors.white).copyWith(fontWeight: FontWeight.bold),
-                  ),
-                ],
-              ),
+                  }
+                },
+          borderRadius: AppRadius.medium,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl, vertical: AppSpacing.sm),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(colors: AppColors.primaryGradient),
+              borderRadius: AppRadius.medium,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  isDownloading
+                      ? Icons.hourglass_top_rounded
+                      : (hasDownloadedApk && (isDownloaded || isInstalling || service.status.value == AppUpdateStatus.error)
+                            ? Icons.install_mobile_rounded
+                            : Icons.download_rounded),
+                  color: Colors.white,
+                  size: 20,
+                ),
+                AppSpacing.widthXS,
+                Text(
+                  isDownloading
+                      ? '${(service.downloadProgress.value * 100).toInt()}% Downloading...'
+                      : (hasDownloadedApk && (isDownloaded || isInstalling || service.status.value == AppUpdateStatus.error)
+                            ? 'Retry Install'
+                            : 'Install In-App (~25.9 MB)'),
+                  style: AppTypography.getBody(color: Colors.white).copyWith(fontWeight: FontWeight.bold),
+                ),
+              ],
             ),
           ),
+        ),
       ],
     );
   }

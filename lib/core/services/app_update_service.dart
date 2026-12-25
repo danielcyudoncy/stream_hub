@@ -43,6 +43,7 @@ class AppUpdateService extends GetxService {
   HttpClientRequest? _activeDownloadRequest;
   IOSink? _activeDownloadSink;
   bool _isCancelled = false;
+  final RxnString lastDownloadedApkPath = RxnString();
 
   AppUpdateService({
     LoggingService? logger,
@@ -481,6 +482,7 @@ class AppUpdateService extends GetxService {
         );
       }
 
+      lastDownloadedApkPath.value = targetFile.path;
       status.value = AppUpdateStatus.downloaded;
       _logger?.info('APK update downloaded to ${targetFile.path}', tag: 'AppUpdateService');
 
@@ -519,20 +521,77 @@ class AppUpdateService extends GetxService {
   Future<bool> installApk(String filePath) async {
     if (!PlatformHelper.isAndroid) return false;
 
+    lastDownloadedApkPath.value = filePath;
+
+    final allowed = await canRequestPackageInstalls();
+    if (!allowed) {
+      status.value = AppUpdateStatus.error;
+      errorMessage.value =
+          'Please allow "Install unknown apps" for StreamHub Pro, then tap Retry Install.';
+      _logger?.warning(
+        'Missing REQUEST_INSTALL_PACKAGES permission; opening settings.',
+        tag: 'AppUpdateService',
+      );
+      await openInstallPermissionSettings();
+      return false;
+    }
+
     status.value = AppUpdateStatus.installing;
+    errorMessage.value = '';
     try {
       final success = await _platformChannel.invokeMethod<bool>(
         'installApk',
         {'filePath': filePath},
       );
       _logger?.info('Invoked native installApk: $success', tag: 'AppUpdateService');
-      return success ?? false;
+      if (success != true) {
+        status.value = AppUpdateStatus.error;
+        errorMessage.value = 'Could not launch the Android Package Installer.';
+        return false;
+      }
+      return true;
     } on PlatformException catch (e) {
       status.value = AppUpdateStatus.error;
       errorMessage.value = 'Installation error: ${e.message}';
       _logger?.error('Native installApk error', tag: 'AppUpdateService', error: e);
       return false;
     }
+  }
+
+  /// Retries installing the previously downloaded APK without re-downloading.
+  Future<bool> retryInstall() async {
+    final path = lastDownloadedApkPath.value;
+    if (path == null || path.isEmpty) return false;
+    final file = File(path);
+    if (!await file.exists()) {
+      lastDownloadedApkPath.value = null;
+      status.value = AppUpdateStatus.updateAvailable;
+      errorMessage.value = 'Downloaded update file is missing. Please download again.';
+      return false;
+    }
+    return await installApk(path);
+  }
+
+  /// Re-checks installed build number when returning from the Android installer
+  /// or Settings screen, preventing the dialog from staying stuck on
+  /// `Launching installer...`.
+  ///
+  /// Returns `true` if the installed app now meets or exceeds [info.buildNumber].
+  Future<bool> onAppResumed(AppUpdateInfo info) async {
+    await _loadCurrentAppInfo();
+    if (currentBuildNumber.value >= info.buildNumber) {
+      status.value = AppUpdateStatus.upToDate;
+      updateInfo.value = null;
+      return true;
+    }
+    if (status.value == AppUpdateStatus.installing ||
+        status.value == AppUpdateStatus.downloaded) {
+      final path = lastDownloadedApkPath.value;
+      status.value = (path != null && path.isNotEmpty)
+          ? AppUpdateStatus.downloaded
+          : AppUpdateStatus.updateAvailable;
+    }
+    return false;
   }
 
   /// Checks if the app has permission to install unknown apps (Android 8.0+).

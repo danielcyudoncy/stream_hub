@@ -2,21 +2,21 @@
   "parameters": {
     "latest_version_code": {
       "defaultValue": {
-        "value": "3"
+        "value": "4"
       },
       "description": "The latest versionCode of the application (e.g. 1 corresponds to v1.0.0+1). Trigger update if > installed build number.",
       "valueType": "NUMBER"
     },
     "latest_version_name": {
       "defaultValue": {
-        "value": "1.0.2"
+        "value": "1.0.3"
       },
       "description": "User-facing version string displayed in the update dialog (e.g. 1.0.0).",
       "valueType": "STRING"
     },
     "min_supported_version_code": {
       "defaultValue": {
-        "value": "3"
+        "value": "4"
       },
       "description": "Minimum build number required to use the app. If installed build < this, force_update is enforced.",
       "valueType": "NUMBER"
@@ -30,7 +30,7 @@
     },
     "release_notes": {
       "defaultValue": {
-        "value": "• Live Paystack subscription & billing security hardening\n• Improved cancelled subscription & account-switch handling\n• Pending checkout verification now persists across app restarts\n• Stability improvements and bug fixes"
+        "value": "• Fixed in-app update dialog getting stuck on \"Launching installer...\"\n• Added Retry Install and permission check when returning from Android installer\n• Auto-closes update dialog once installation finishes\n• Live Paystack billing security hardening and bug fixes"
       },
       "description": "Multiline bulleted notes or JSON array of strings describing what's new in this release.",
       "valueType": "STRING"
