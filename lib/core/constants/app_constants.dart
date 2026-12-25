@@ -1,8 +1,8 @@
 class AppConstants {
   // App Info
   static const String appName = 'StreamHub Pro';
-  static const String appVersion = '1.0.0';
-  static const String appBuildNumber = '1';
+  static const String appVersion = '1.0.2';
+  static const String appBuildNumber = '3';
   static const String developerName = 'StreamHub Pro Team';
   static const String appWebsite = 'https://streamhub-pro-website.web.app';
   static const String defaultUpdateManifestUrl =
