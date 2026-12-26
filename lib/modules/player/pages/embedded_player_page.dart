@@ -7,7 +7,7 @@ import 'package:stream_hub/modules/player/controllers/player_controller.dart';
 import 'package:stream_hub/modules/player/widgets/player_controls.dart';
 import 'package:stream_hub/shared/widgets/keep_screen_on.dart';
 
-class EmbeddedPlayerPage extends GetView<PlayerController> {
+class EmbeddedPlayerPage extends StatefulWidget {
   final double height;
   final bool showControls;
 
@@ -18,13 +18,29 @@ class EmbeddedPlayerPage extends GetView<PlayerController> {
   });
 
   @override
+  State<EmbeddedPlayerPage> createState() => _EmbeddedPlayerPageState();
+}
+
+class _EmbeddedPlayerPageState extends State<EmbeddedPlayerPage> {
+  PlayerController get controller => Get.find<PlayerController>();
+  double get height => widget.height;
+  bool get showControls => widget.showControls;
+  Orientation? _lastOrientation;
+
+  @override
   Widget build(BuildContext context) {
     return OrientationBuilder(
       builder: (context, orientation) {
-        if (orientation == Orientation.landscape &&
+        final transitionedToLandscape =
+            _lastOrientation != null &&
+            _lastOrientation != Orientation.landscape &&
+            orientation == Orientation.landscape;
+        _lastOrientation = orientation;
+        if (transitionedToLandscape &&
             controller.sessionRx.value != null &&
             Get.currentRoute != AppRoutes.fullscreenPlayer) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
             if (Get.currentRoute != AppRoutes.fullscreenPlayer &&
                 controller.sessionRx.value != null) {
               Get.toNamed(AppRoutes.fullscreenPlayer);

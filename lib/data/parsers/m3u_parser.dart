@@ -207,6 +207,7 @@ class M3UParser {
           inQuote = !inQuote;
         } else if (c == 44 && !inQuote) {
           commaIndex = i;
+          break;
         }
       }
 
@@ -387,7 +388,8 @@ class M3UParser {
 
       try {
         final uri = Uri.parse(trimmed);
-        if (!uri.isAbsolute || (!uri.scheme.startsWith('http'))) {
+        const allowedSchemes = {'http', 'https', 'rtmp', 'rtmps', 'rtsp', 'udp', 'mms', 'mmsh'};
+        if (!uri.isAbsolute || !allowedSchemes.contains(uri.scheme.toLowerCase())) {
           missingUrlCount++;
           warnings.add('Invalid stream URL: $trimmed');
           lastTitle = null;

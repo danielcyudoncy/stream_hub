@@ -33,5 +33,16 @@
 		<key>NSAllowsArbitraryLoads</key>
 		<true/>
 	</dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.410364732768-7f8leooe1ei2vvr0stdrcod45t9a477q</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

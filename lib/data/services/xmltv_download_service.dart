@@ -173,6 +173,8 @@ class XMLTVDownloadService {
           code: 'TIMEOUT',
           originalError: e,
         );
+      } on ApplicationException {
+        rethrow;
       } on FormatException catch (e) {
         lastException = NetworkException(
           message: 'Invalid URL format: ${e.message}',
@@ -203,7 +205,11 @@ class XMLTVDownloadService {
       tag: 'XMLTVDownloadService',
       error: lastException,
     );
-    throw lastException!;
+    throw lastException ??
+        const NetworkException(
+          message: 'XMLTV download failed.',
+          code: 'DOWNLOAD_FAILED',
+        );
   }
 
   Future<XMLTVDownloadResult> _performRequest(

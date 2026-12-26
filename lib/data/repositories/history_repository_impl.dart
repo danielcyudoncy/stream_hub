@@ -24,7 +24,7 @@ class HistoryRepositoryImpl implements HistoryRepository {
 
   @override
   Future<void> clear() async {
-    _service.clearHistory();
+    await _service.clearHistory();
   }
 
   @override

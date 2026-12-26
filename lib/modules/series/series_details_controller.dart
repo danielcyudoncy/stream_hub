@@ -1134,6 +1134,15 @@ class SeriesDetailsController extends GetxController {
     activeEpisode.value = null;
     _series.value = item;
     isFavorite.value = item.favorite;
+    castMembers.clear();
+    episodeProgressMap.clear();
+    completedEpisodeIds.clear();
+    seriesProgress.value = null;
+    matchResult.value = null;
+    matchedPlayableSeries.value = null;
+    isAvailableInLibrary.value = true;
+    trailerUrl.value = '';
+    relatedSeries.clear();
     _parseCastMembers();
     seasons.clear();
     selectedSeasonIndex.value = 0;

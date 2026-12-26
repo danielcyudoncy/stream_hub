@@ -18,19 +18,33 @@ class TimelineController extends GetxController {
   @override
   void onInit() {
     super.onInit();
-    loadTimeline();
+    if (channelId.value.isNotEmpty) {
+      loadTimeline();
+    } else {
+      isLoading.value = false;
+    }
   }
 
-  Future<void> loadTimeline() async {
-    if (channelId.value.isEmpty) return;
+  Future<void> loadTimeline({bool resetWindow = false}) async {
+    if (channelId.value.isEmpty) {
+      isLoading.value = false;
+      return;
+    }
     isLoading.value = true;
     error.value = '';
     try {
-      final now = DateTime.now();
-      final start = now.subtract(Duration(hours: timelineWindowHours.value ~/ 2));
-      final end = now.add(Duration(hours: timelineWindowHours.value ~/ 2));
-      windowStart.value = start;
-      windowEnd.value = end;
+      DateTime start;
+      DateTime end;
+      if (resetWindow || !windowEnd.value.isAfter(windowStart.value)) {
+        final now = DateTime.now();
+        start = now.subtract(Duration(hours: timelineWindowHours.value ~/ 2));
+        end = now.add(Duration(hours: timelineWindowHours.value ~/ 2));
+        windowStart.value = start;
+        windowEnd.value = end;
+      } else {
+        start = windowStart.value;
+        end = windowEnd.value;
+      }
 
       final entries = await timelineRepository.getTimelineForWindow(
         channelId: channelId.value,
@@ -47,12 +61,12 @@ class TimelineController extends GetxController {
 
   Future<void> loadTimelineForChannel(String id) async {
     channelId.value = id;
-    await loadTimeline();
+    await loadTimeline(resetWindow: true);
   }
 
   void setTimelineWindowHours(int hours) {
     timelineWindowHours.value = hours;
-    loadTimeline();
+    loadTimeline(resetWindow: true);
   }
 
   void scrollToNow() {

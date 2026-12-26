@@ -200,7 +200,7 @@ class ExoPlayerSurfaceViewAdapter implements PlayerAdapter, StructuredErrorRepor
   }
 
   void _onNativeEvent(dynamic data) {
-    if (data is! Map) return;
+    if (_disposed || data is! Map) return;
     switch (data['type']) {
       case 'state':
         _setPlaybackState(_parseNativeState(data['state']));
@@ -584,8 +584,14 @@ class ExoPlayerSurfaceViewAdapter implements PlayerAdapter, StructuredErrorRepor
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    try {
+      await _eventSub?.cancel();
+    } catch (_) {}
+    _eventSub = null;
     if (!_viewReady.isCompleted) {
-      _viewReady.completeError(Exception('Adapter disposed before platform view mounted'));
+      // Complete with sentinel -1 instead of completeError so disposing before
+      // the platform view mounts does not trigger an uncaught async exception.
+      _viewReady.complete(-1);
     }
     try {
       await _channel?.invokeMethod<void>('dispose');
@@ -596,10 +602,6 @@ class ExoPlayerSurfaceViewAdapter implements PlayerAdapter, StructuredErrorRepor
         error: e,
       );
     }
-    try {
-      await _eventSub?.cancel();
-    } catch (_) {}
-    _eventSub = null;
     await _stateController.close();
     await _positionController.close();
     await _bufferController.close();
@@ -609,6 +611,7 @@ class ExoPlayerSurfaceViewAdapter implements PlayerAdapter, StructuredErrorRepor
   }
 
   void _setPlaybackState(PlaybackState state) {
+    if (_disposed || _stateController.isClosed) return;
     if (state != _currentState) {
       _currentState = state;
       _stateController.add(state);

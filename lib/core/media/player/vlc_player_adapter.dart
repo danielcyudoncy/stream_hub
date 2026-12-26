@@ -54,6 +54,7 @@ class VlcPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
   VlcPlayerController? _controller;
   Floating? _floating;
   bool _inPip = false;
+  bool _disposed = false;
 
   final _stateController = StreamController<PlaybackState>.broadcast();
   final _positionController = StreamController<Duration>.broadcast();
@@ -278,6 +279,7 @@ class VlcPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
   }
 
   void _onValueChanged() {
+    if (_disposed) return;
     final controller = _controller;
     if (controller == null) return;
     final value = controller.value;
@@ -335,6 +337,7 @@ class VlcPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
   }
 
   void _setPlaybackState(PlaybackState state) {
+    if (_disposed || _stateController.isClosed) return;
     if (state != _currentState) {
       _currentState = state;
       _stateController.add(state);
@@ -343,6 +346,7 @@ class VlcPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
 
   @override
   Future<void> dispose() async {
+    _disposed = true;
     final controller = _controller;
     _controller = null;
     if (controller != null) {

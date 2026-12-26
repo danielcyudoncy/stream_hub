@@ -253,11 +253,17 @@ class SettingsController extends GetxController {
   }
 
   Future<void> toggleParentalLock(bool value) async {
+    // Disabling parental lock or enabling without a configured PIN must go
+    // through enableParentalLock(pin) / disableParentalLock(currentPin).
+    if (!value || !hasParentalPin) {
+      return;
+    }
     if (isLoading.value) return;
     try {
       isLoading.value = true;
-      parentalLockEnabled.value = value;
-      await _persistSettings();
+      await _settingsService.updateParentalLock(enabled: true);
+      parentalLockEnabled.value = true;
+      await _loadSettings();
     } catch (e) {
       errorMessage.value = 'Failed to update parental lock settings.';
     } finally {
@@ -302,6 +308,13 @@ class SettingsController extends GetxController {
       if (pcService != null) {
         success = await pcService.disableParentalLock(currentPin);
       } else {
+        final storedHash = _settings?.parentalPin;
+        if (storedHash == null || storedHash.isEmpty) {
+          return false;
+        }
+        if (ParentalControlService.hashPin(currentPin) != storedHash) {
+          return false;
+        }
         await _settingsService.updateParentalLock(enabled: false);
         success = true;
       }
@@ -346,7 +359,7 @@ class SettingsController extends GetxController {
 
   Future<bool> validateCurrentPin(String pin) async {
     final pcService = _parentalControlService;
-    if (pcService == null) return true;
+    if (pcService == null) return false;
     return await pcService.validatePin(pin);
   }
 

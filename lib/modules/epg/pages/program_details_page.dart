@@ -14,8 +14,25 @@ import 'package:stream_hub/shared/loading/loading_indicator.dart';
 import 'package:stream_hub/shared/widgets/error_view.dart';
 import 'package:stream_hub/shared/widgets/empty_view.dart';
 
-class ProgramDetailsPage extends GetView<ProgramController> {
+class ProgramDetailsPage extends StatefulWidget {
   const ProgramDetailsPage({super.key});
+
+  @override
+  State<ProgramDetailsPage> createState() => _ProgramDetailsPageState();
+}
+
+class _ProgramDetailsPageState extends State<ProgramDetailsPage> {
+  ProgramController get controller => Get.find<ProgramController>();
+
+  @override
+  void initState() {
+    super.initState();
+    final programId = Get.parameters['programId'] ?? '';
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      controller.loadProgram(programId);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {

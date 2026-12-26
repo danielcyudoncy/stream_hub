@@ -47,19 +47,28 @@ class GuideController extends GetxController {
   final Rx<DateTime> selectedDate = DateTime.now().obs;
   final RxInt timelineWindowHours = 6.obs;
 
+  Worker? _providerWorker;
+
   @override
   void onInit() {
     super.onInit();
     if (Get.isRegistered<ProviderRepository>()) {
       final providerRepo = Get.find<ProviderRepository>();
       selectedProvider.value = providerRepo.activeProviderId.value;
-      ever(providerRepo.activeProviderId, (id) {
+      _providerWorker = ever(providerRepo.activeProviderId, (id) {
         if (selectedProvider.value != id) {
           setProvider(id);
         }
       });
     }
     loadGuide();
+  }
+
+  @override
+  void onClose() {
+    _providerWorker?.dispose();
+    _providerWorker = null;
+    super.onClose();
   }
 
   Future<void> loadGuide() async {

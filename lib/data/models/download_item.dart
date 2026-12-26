@@ -75,6 +75,7 @@ class DownloadItem {
     DateTime? createdAt,
     DateTime? completedAt,
     String? error,
+    bool clearError = false,
     Map<String, dynamic>? metadata,
   }) {
     return DownloadItem(
@@ -93,7 +94,7 @@ class DownloadItem {
       speedBytesPerSecond: speedBytesPerSecond ?? this.speedBytesPerSecond,
       createdAt: createdAt ?? this.createdAt,
       completedAt: completedAt ?? this.completedAt,
-      error: error ?? this.error,
+      error: clearError ? null : (error ?? this.error),
       metadata: metadata ?? this.metadata,
     );
   }

@@ -31,6 +31,7 @@ class FullscreenPlayerPage extends StatefulWidget {
 class _FullscreenPlayerPageState extends State<FullscreenPlayerPage> {
   final PlayerController _controller = Get.find<PlayerController>();
   final GlobalKey<PlayerKeyboardShortcutsState> _shortcutsKey = GlobalKey();
+  final GlobalKey _videoLayerKey = GlobalKey();
   Floating? _floating;
   StreamSubscription<PlaybackState>? _stateSub;
   StreamSubscription<PlaybackEngineKind>? _engineKindSub;
@@ -70,7 +71,9 @@ class _FullscreenPlayerPageState extends State<FullscreenPlayerPage> {
         _disableAutoPiP();
         _stateSub?.cancel();
         _stateSub = null;
-        Get.back();
+        if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
+          Get.back();
+        }
       } else if (state == PlaybackState.paused ||
           state == PlaybackState.completed ||
           state == PlaybackState.error) {
@@ -191,7 +194,8 @@ class _FullscreenPlayerPageState extends State<FullscreenPlayerPage> {
       },
       child: PlayerTouchGestureOverlay(
         onTap: _toggleControls,
-        onVolumeChanged: (vol) => _controller.setVolume(vol),
+        // Volume is already adjusted via system volume inside
+        // PlayerTouchGestureOverlay; don't double-scale software volume.
         controls: Stack(
           fit: StackFit.expand,
           children: [
@@ -343,7 +347,10 @@ class _FullscreenPlayerPageState extends State<FullscreenPlayerPage> {
       return Positioned.fill(
         child: ColoredBox(
           color: Colors.black,
-          child: KeepScreenOn(child: adapter.buildPlayerWidget()),
+          child: KeepScreenOn(
+            key: _videoLayerKey,
+            child: adapter.buildPlayerWidget(),
+          ),
         ),
       );
     });
@@ -354,10 +361,11 @@ class _FullscreenPlayerPageState extends State<FullscreenPlayerPage> {
       final state = _controller.playbackController.engine.stateRx.value;
       if (state == PlaybackState.loading || state == PlaybackState.buffering) {
         return Positioned.fill(
-          child: Container(
-            color: Colors.black54,
-            child: Center(
-              child: Column(
+          child: IgnorePointer(
+            child: Container(
+              color: Colors.black54,
+              child: Center(
+                child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const CircularProgressIndicator(color: Colors.white),
@@ -370,6 +378,7 @@ class _FullscreenPlayerPageState extends State<FullscreenPlayerPage> {
                   ),
                 ],
               ),
+            ),
             ),
           ),
         );

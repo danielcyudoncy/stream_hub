@@ -14,14 +14,21 @@ class MediaSourceManager implements MediaSourceRegistry {
 
   @override
   void register(MediaSource source) {
+    final previous = _sources[source.id];
+    if (previous != null && !identical(previous, source)) {
+      unawaited(previous.dispose().catchError((_) {}));
+    }
     _sources[source.id] = source;
   }
 
   @override
   void unregister(String sourceId) {
-    _sources.remove(sourceId);
+    final removed = _sources.remove(sourceId);
     _healthTimers[sourceId]?.cancel();
     _healthTimers.remove(sourceId);
+    if (removed != null) {
+      unawaited(removed.dispose().catchError((_) {}));
+    }
   }
 
   @override

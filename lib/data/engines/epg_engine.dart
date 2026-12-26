@@ -13,9 +13,26 @@ class EPGEngine {
       _channels[channel.id] = channel;
     }
 
+    final touchedChannels = <String>{};
     for (final program in guide.programs) {
+      final isReplacement = _programs.containsKey(program.id);
       _programs[program.id] = program;
-      _programsByChannel.putIfAbsent(program.channelId, () => []).add(program);
+      final list = _programsByChannel.putIfAbsent(program.channelId, () => []);
+      if (isReplacement) {
+        final idx = list.indexWhere((p) => p.id == program.id);
+        if (idx >= 0) {
+          list[idx] = program;
+        } else {
+          list.add(program);
+        }
+      } else {
+        list.add(program);
+      }
+      touchedChannels.add(program.channelId);
+    }
+
+    for (final channelId in touchedChannels) {
+      _programsByChannel[channelId]?.sort((a, b) => a.start.compareTo(b.start));
     }
   }
 
@@ -67,7 +84,13 @@ class EPGEngine {
   List<XMLTVProgram> getTodayPrograms(String channelId, DateTime date) {
     final start = DateTime(date.year, date.month, date.day);
     final end = start.add(const Duration(days: 1));
-    return getProgramsByTimeRange(start, end);
+    final source = channelId.isEmpty
+        ? getProgramsByTimeRange(start, end)
+        : (_programsByChannel[channelId] ?? const <XMLTVProgram>[])
+            .where((p) => p.start.isBefore(end) && p.end.isAfter(start))
+            .toList();
+    source.sort((a, b) => a.start.compareTo(b.start));
+    return source;
   }
 
   List<XMLTVProgram> getTomorrowPrograms(String channelId, DateTime date) {
@@ -78,7 +101,13 @@ class EPGEngine {
   List<XMLTVProgram> getWeekPrograms(String channelId, DateTime date) {
     final start = DateTime(date.year, date.month, date.day);
     final end = start.add(const Duration(days: 7));
-    return getProgramsByTimeRange(start, end);
+    final source = channelId.isEmpty
+        ? getProgramsByTimeRange(start, end)
+        : (_programsByChannel[channelId] ?? const <XMLTVProgram>[])
+            .where((p) => p.start.isBefore(end) && p.end.isAfter(start))
+            .toList();
+    source.sort((a, b) => a.start.compareTo(b.start));
+    return source;
   }
 
   List<XMLTVProgram> findByTime(DateTime time) {

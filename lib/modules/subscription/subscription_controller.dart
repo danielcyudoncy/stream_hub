@@ -222,9 +222,12 @@ class SubscriptionController extends GetxController {
       );
     } catch (e) {
       _logger.error('Failed to cancel subscription', tag: 'SubscriptionController', error: e);
+      final message = e is ApplicationException
+          ? e.message
+          : 'Could not cancel subscription. Please check your connection or contact support.';
       Get.snackbar(
         'Error',
-        'Could not cancel subscription. Please check your connection or contact support.',
+        message,
         snackPosition: SnackPosition.BOTTOM,
         backgroundColor: Colors.redAccent.withValues(alpha: 0.9),
         colorText: Colors.white,

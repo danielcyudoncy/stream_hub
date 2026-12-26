@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:get/get.dart';
 
 import '../../core/logging/logging_service.dart';
@@ -82,7 +83,22 @@ class PairingService {
     final now = DateTime.now();
     final docRef = _firestore.collection(_collection).doc(code);
 
-    await docRef.set({
+    // Ensure the TV client has an ownerUid so Firestore rules allow it to
+    // read formData once completed and delete its own pending session.
+    String? ownerUid = FirebaseAuth.instance.currentUser?.uid;
+    if (ownerUid == null) {
+      try {
+        final cred = await FirebaseAuth.instance.signInAnonymously();
+        ownerUid = cred.user?.uid;
+      } catch (e) {
+        _logger.warning(
+          'Anonymous sign-in unavailable while creating pairing: $e',
+          tag: 'PairingService',
+        );
+      }
+    }
+
+    final payload = <String, dynamic>{
       'code': code,
       'providerType': providerType.name,
       'fieldDefs': getFieldDefinitions(providerType),
@@ -90,7 +106,12 @@ class PairingService {
       'createdAt': Timestamp.fromDate(now),
       'expiresAt': Timestamp.fromDate(now.add(_expiryDuration)),
       'status': 'pending',
-    });
+    };
+    if (ownerUid != null && ownerUid.isNotEmpty) {
+      payload['ownerUid'] = ownerUid;
+    }
+
+    await docRef.set(payload);
 
     _logger.info('Pairing created: $code for ${providerType.name}', tag: 'PairingService');
     return code;

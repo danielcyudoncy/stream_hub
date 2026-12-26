@@ -49,11 +49,19 @@ class MediaRepositoryImpl implements MediaRepository {
   Future<MediaMetadata?> getMetadata(String itemId) async {
     final item = _catalog.getById(itemId);
     if (item == null) return null;
+    final rawRuntime = item.metadata['runtime'];
+    final runtime = rawRuntime is int
+        ? rawRuntime
+        : rawRuntime is num
+            ? rawRuntime.toInt()
+            : rawRuntime != null
+                ? int.tryParse(rawRuntime.toString())
+                : null;
     return MediaMetadata(
-      resolution: item.metadata['resolution'] as String?,
-      codec: item.metadata['codec'] as String?,
-      audio: item.metadata['audio'] as String?,
-      runtime: item.metadata['runtime'] != null ? int.tryParse(item.metadata['runtime']!) : null,
+      resolution: item.metadata['resolution']?.toString(),
+      codec: item.metadata['codec']?.toString(),
+      audio: item.metadata['audio']?.toString(),
+      runtime: runtime,
     );
   }
 
