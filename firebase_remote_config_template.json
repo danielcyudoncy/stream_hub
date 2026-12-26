@@ -2,21 +2,21 @@
   "parameters": {
     "latest_version_code": {
       "defaultValue": {
-        "value": "4"
+        "value": "5"
       },
       "description": "The latest versionCode of the application (e.g. 1 corresponds to v1.0.0+1). Trigger update if > installed build number.",
       "valueType": "NUMBER"
     },
     "latest_version_name": {
       "defaultValue": {
-        "value": "1.0.3"
+        "value": "1.0.4"
       },
       "description": "User-facing version string displayed in the update dialog (e.g. 1.0.0).",
       "valueType": "STRING"
     },
     "min_supported_version_code": {
       "defaultValue": {
-        "value": "4"
+        "value": "5"
       },
       "description": "Minimum build number required to use the app. If installed build < this, force_update is enforced.",
       "valueType": "NUMBER"
@@ -30,7 +30,7 @@
     },
     "release_notes": {
       "defaultValue": {
-        "value": "• Fixed in-app update dialog getting stuck on \"Launching installer...\"\n• Added Retry Install and permission check when returning from Android installer\n• Auto-closes update dialog once installation finishes\n• Live Paystack billing security hardening and bug fixes"
+        "value": "• 40,000+ clean, watermark-free TV channel logos (tv-logo + iptv-org)\n• Faster progressive playlist sync (Live TV loads immediately while VOD syncs)\n• New customizable Subtitle Size controls (Small/Medium/Large/XL + slider in player & Settings)\n• Fixed Series season switching and Movie/Series playback issues\n• Updated QR pairing security, parental lock, and stability fixes"
       },
       "description": "Multiline bulleted notes or JSON array of strings describing what's new in this release.",
       "valueType": "STRING"
