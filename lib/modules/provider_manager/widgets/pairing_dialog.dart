@@ -71,6 +71,10 @@ class _PairingDialogState extends State<PairingDialog> {
   Future<void> _initPairing() async {
     try {
       final code = await _service.createPairing(widget.providerType);
+      if (!mounted) {
+        unawaited(_service.deletePairing(code).catchError((_) {}));
+        return;
+      }
       setState(() {
         _code = code;
         _pairingUrl = _service.getPairingUrl(code);
@@ -85,13 +89,16 @@ class _PairingDialogState extends State<PairingDialog> {
       });
 
       _countdownSub = _service.watchCountdown(code).listen((seconds) {
+        if (!mounted) return;
         setState(() => _remainingSeconds = seconds);
-        if (seconds <= 0 && mounted && !_isCompleted) {
+        if (seconds <= 0 && !_isCompleted) {
           Navigator.of(context).pop();
         }
       });
 
-      setState(() => _isListening = true);
+      if (mounted) {
+        setState(() => _isListening = true);
+      }
     } catch (e) {
       String message = 'Failed to generate pairing code.';
       if (e.toString().contains('permission-denied') ||

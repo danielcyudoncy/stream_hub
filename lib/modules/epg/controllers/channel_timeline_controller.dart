@@ -81,8 +81,9 @@ class ChannelTimelineController extends GetxController {
   }
 
   Future<void> scrollToPast() async {
-    final start = currentDate.value.subtract(Duration(hours: visibleHours.value));
     final end = currentDate.value;
+    final start = end.subtract(Duration(hours: visibleHours.value));
+    currentDate.value = start;
     timelineEntries.clear();
     isLoading.value = true;
     error.value = '';
@@ -102,7 +103,8 @@ class ChannelTimelineController extends GetxController {
 
   Future<void> scrollToFuture() async {
     final start = currentDate.value;
-    final end = currentDate.value.add(Duration(hours: visibleHours.value));
+    final end = start.add(Duration(hours: visibleHours.value));
+    currentDate.value = end;
     timelineEntries.clear();
     isLoading.value = true;
     error.value = '';

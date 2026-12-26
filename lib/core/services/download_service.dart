@@ -27,18 +27,12 @@ class _ActiveDownload {
     try {
       request?.abort();
     } catch (_) {}
-    try {
-      sink?.close();
-    } catch (_) {}
   }
 
   void pause() {
     isPaused = true;
     try {
       request?.abort();
-    } catch (_) {}
-    try {
-      sink?.close();
     } catch (_) {}
   }
 }
@@ -54,6 +48,7 @@ class DownloadService extends GetxService {
 
   final Map<String, _ActiveDownload> _activeDownloads = {};
   bool _isProcessingQueue = false;
+  Future<void>? _initFuture;
 
   DownloadService({
     required DownloadRepository repository,
@@ -71,7 +66,12 @@ class DownloadService extends GetxService {
   @override
   void onInit() {
     super.onInit();
-    unawaited(_initDirectory().then((_) => _resumeInterruptedDownloads()));
+    _initFuture = _initDirectory().then((_) => _resumeInterruptedDownloads());
+    unawaited(_initFuture);
+  }
+
+  Future<void> _ensureInitialized() async {
+    await (_initFuture ??= _initDirectory());
   }
 
   Future<void> _initDirectory() async {
@@ -139,6 +139,7 @@ class DownloadService extends GetxService {
       );
     }
 
+    await _ensureInitialized();
     final ext = preparedDownload.fileExtension ?? 'mp4';
     final safeItemId = preparedDownload.session.mediaItemId.replaceAll(
       RegExp(r'[^A-Za-z0-9._-]'),
@@ -238,7 +239,7 @@ class DownloadService extends GetxService {
       await _repository.saveDownload(
         item.copyWith(
           status: DownloadStatus.queued,
-          error: null,
+          clearError: true,
         ),
       );
       _processQueue();
@@ -432,10 +433,35 @@ class DownloadService extends GetxService {
         request.headers.set('Range', 'bytes=$existingBytes-');
       }
 
-      final response = await request.close();
+      final response = await request.close().timeout(
+        const Duration(seconds: 30),
+      );
       if (active.isCancelled || active.isPaused) {
         await response.drain<void>();
         return;
+      }
+
+      if (existingBytes > 0 &&
+          response.statusCode == HttpStatus.requestedRangeNotSatisfiable) {
+        await response.drain<void>();
+        if (item.totalBytes > 0 && existingBytes >= item.totalBytes) {
+          await _repository.saveDownload(
+            item.copyWith(
+              status: DownloadStatus.completed,
+              progress: 1.0,
+              downloadedBytes: existingBytes,
+              totalBytes: existingBytes,
+              speedBytesPerSecond: 0,
+              completedAt: DateTime.now(),
+              clearError: true,
+            ),
+          );
+          return;
+        }
+        throw HttpException(
+          'Download failed with HTTP ${response.statusCode}',
+          uri: uri,
+        );
       }
 
       if (response.statusCode < 200 || response.statusCode >= 300) {

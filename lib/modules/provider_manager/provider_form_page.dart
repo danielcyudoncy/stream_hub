@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:stream_hub/core/constants/app_constants.dart';
+import 'package:stream_hub/core/routes/app_routes.dart';
 import 'package:stream_hub/core/theme/app_icons.dart';
 import 'package:stream_hub/core/theme/app_radius.dart';
 import 'package:stream_hub/core/theme/app_spacing.dart';
@@ -807,7 +808,7 @@ class _ProviderFormPageState extends State<ProviderFormPage> {
                             ),
                             validator: (value) {
                               if (value == null || value.trim().isEmpty) {
-                                return null;
+                                return 'Please enter an XMLTV URL.';
                               }
                               if (!Validators.isValidUrl(value.trim())) {
                                 return 'Please enter a valid URL.';
@@ -936,8 +937,12 @@ class _ProviderFormPageState extends State<ProviderFormPage> {
                           ? null
                           : _xmltvController.text.trim();
 
+                      final bool saved;
                       if (isEditing) {
-                        final parts = XtreamUrlDetector.parse(trimmedServerUrl ?? '');
+                        final isXtream = _selectedType.value == ProviderType.xtream;
+                        final parts = isXtream
+                            ? XtreamUrlDetector.parse(trimmedServerUrl ?? '')
+                            : null;
                         final effectiveUsername = (trimmedUsername != null && trimmedUsername.isNotEmpty)
                             ? trimmedUsername
                             : parts?.username;
@@ -945,7 +950,7 @@ class _ProviderFormPageState extends State<ProviderFormPage> {
                             ? trimmedPassword
                             : parts?.password;
 
-                        await controller.updateProvider(
+                        saved = await controller.updateProvider(
                           effectiveProvider!.copyWith(
                             name: trimmedName,
                             providerType: _selectedType.value,
@@ -956,9 +961,13 @@ class _ProviderFormPageState extends State<ProviderFormPage> {
                             xmltvUrl: trimmedXmltv,
                             notes: effectiveProvider?.notes,
                           ),
+                          showSnackbar: false,
                         );
                       } else {
-                        final parts = XtreamUrlDetector.parse(trimmedServerUrl ?? '');
+                        final isXtream = _selectedType.value == ProviderType.xtream;
+                        final parts = isXtream
+                            ? XtreamUrlDetector.parse(trimmedServerUrl ?? '')
+                            : null;
                         final effectiveUsername = (trimmedUsername != null && trimmedUsername.isNotEmpty)
                             ? trimmedUsername
                             : parts?.username;
@@ -980,9 +989,20 @@ class _ProviderFormPageState extends State<ProviderFormPage> {
                           updatedAt: DateTime.now(),
                           status: ProviderStatus.inactive,
                         );
-                        await controller.createProvider(newProvider);
+                        saved = await controller.createProvider(
+                          newProvider,
+                          showSnackbar: false,
+                        );
                       }
-                      if (mounted) Get.back();
+                      if (saved && mounted) {
+                        if (isEditing) {
+                          Get.back();
+                          controller.showUpdatedSnackbar(trimmedName);
+                        } else {
+                          Get.offAllNamed(AppRoutes.home);
+                          controller.showCreatedSnackbar(trimmedName);
+                        }
+                      }
                     }
                   },
                 ),

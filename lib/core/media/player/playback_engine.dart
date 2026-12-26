@@ -237,12 +237,21 @@ class PlaybackEngine {
     return session;
   }
 
+  bool _fallbackInFlight = false;
+
   Future<void> loadSession(PlayableMediaSession session) async {
+    final gen = _loadGeneration;
     await _runLoad(
       () => _adapter.load(session),
       title: session.mediaItem.title,
       loadId: 'session',
     );
+    if (_disposed ||
+        gen != _loadGeneration ||
+        _state == PlaybackState.stopped ||
+        _state == PlaybackState.idle) {
+      return;
+    }
     if (session.resumePosition > Duration.zero) {
       await seek(session.resumePosition);
     }
@@ -334,11 +343,18 @@ class PlaybackEngine {
       isLive: item.mediaType == MediaType.channel,
     );
 
+    final gen = _loadGeneration;
     await _runLoad(
       () => _adapter.playSession(session, title: item.title),
       title: session.mediaItemId,
       loadId: 'stream session',
     );
+    if (_disposed ||
+        gen != _loadGeneration ||
+        _state == PlaybackState.stopped ||
+        _state == PlaybackState.idle) {
+      return playableMediaSession;
+    }
     if (resumePosition != null && resumePosition > Duration.zero) {
       await seek(resumePosition);
     }
@@ -416,6 +432,9 @@ class PlaybackEngine {
   }
 
   Future<void> stop() async {
+    _loadGeneration++;
+    _liveReconnectTimer?.cancel();
+    _liveReconnectTimer = null;
     if (_state == PlaybackState.stopped || _state == PlaybackState.idle) {
       return;
     }
@@ -730,8 +749,8 @@ class PlaybackEngine {
   /// the new adapter's `_viewReady` completes instead of deadlocking.
   Future<void> _swapAdapter(PlaybackEngineKind kind) async {
     final previous = _adapter;
-    // Surface the switch to the UI immediately so the player page remounts the
-    // new backend's surface and shows "Connecting..." instead of a stale frame.
+    // Surface the switch to the UI immediately so it shows "Connecting..."
+    // instead of a stale frame while the old backend tears down.
     _setState(PlaybackState.loading);
     _adapter = PlayerAdapterFactory.create(
       kind,
@@ -739,10 +758,10 @@ class PlaybackEngine {
       hardwareDecode: settings.hardwareDecode,
     );
     _engineKind = kind;
-    engineKindRx.value = kind;
     _disposeAdapterStreams();
     await previous.dispose();
     await _adapter.initialize();
+    engineKindRx.value = kind;
     _bindAdapterStreams();
     logger.info(
       'Switched playback engine to ${kind.displayName}',
@@ -762,6 +781,7 @@ class PlaybackEngine {
   /// the player, so no alternate engine is tried and the error surfaces
   /// directly.
   Future<bool> _tryEngineFallback() async {
+    if (_fallbackInFlight) return true;
     if (!allowEngineFallback) return false;
     if (settings.preferredPlayer != PlaybackEnginePreference.auto) return false;
 
@@ -778,49 +798,54 @@ class PlaybackEngine {
       }
     }
 
-    _attemptedEngines.add(_engineKind);
-    final url = _currentSession?.stream.url ?? '';
-    final isLive = _currentSession?.metadata.isLive ?? false;
-    final candidates = _selectionStrategy.fallbackOrderFor(url, isLive: isLive);
-    for (final candidate in candidates) {
-      if (candidate == _engineKind || _attemptedEngines.contains(candidate)) {
-        continue;
-      }
-      if (!PlayerAdapterFactory.isSupported(candidate)) {
-        continue;
-      }
-      _attemptedEngines.add(candidate);
-      logger.warning(
-        'Falling back from ${_engineKind.displayName} to ${candidate.displayName}',
-        tag: 'PlaybackEngine',
-      );
-      await _swapAdapter(candidate);
-      if (_disposed) return false;
-      final rawSession = _currentPlayableSession;
-      final currentSession = _currentSession;
-      try {
-        if (rawSession != null) {
-          await _adapter.playSession(rawSession, title: currentSession?.metadata.title);
-        } else if (currentSession != null) {
-          await _adapter.load(currentSession);
+    _fallbackInFlight = true;
+    try {
+      _attemptedEngines.add(_engineKind);
+      final url = _currentSession?.stream.url ?? '';
+      final isLive = _currentSession?.metadata.isLive ?? false;
+      final candidates = _selectionStrategy.fallbackOrderFor(url, isLive: isLive);
+      for (final candidate in candidates) {
+        if (candidate == _engineKind || _attemptedEngines.contains(candidate)) {
+          continue;
         }
-        if (_disposed) return false;
-        await _adapter.play();
-        if (_disposed) return false;
-        _setState(PlaybackState.playing);
-        _startAnalytics();
-        _startBufferMonitoring();
-        return true;
-      } catch (e, st) {
+        if (!PlayerAdapterFactory.isSupported(candidate)) {
+          continue;
+        }
+        _attemptedEngines.add(candidate);
         logger.warning(
-          'Fallback engine ${candidate.displayName} failed to load: $e',
+          'Falling back from ${_engineKind.displayName} to ${candidate.displayName}',
           tag: 'PlaybackEngine',
-          error: e,
-          stackTrace: st,
         );
+        await _swapAdapter(candidate);
+        if (_disposed) return false;
+        final rawSession = _currentPlayableSession;
+        final currentSession = _currentSession;
+        try {
+          if (rawSession != null) {
+            await _adapter.playSession(rawSession, title: currentSession?.metadata.title);
+          } else if (currentSession != null) {
+            await _adapter.load(currentSession);
+          }
+          if (_disposed) return false;
+          await _adapter.play();
+          if (_disposed) return false;
+          _setState(PlaybackState.playing);
+          _startAnalytics();
+          _startBufferMonitoring();
+          return true;
+        } catch (e, st) {
+          logger.warning(
+            'Fallback engine ${candidate.displayName} failed to load: $e',
+            tag: 'PlaybackEngine',
+            error: e,
+            stackTrace: st,
+          );
+        }
       }
+      return false;
+    } finally {
+      _fallbackInFlight = false;
     }
-    return false;
   }
 
   /// Runs [loadAction] (a backend-specific load) with the engine's shared

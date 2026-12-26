@@ -367,9 +367,17 @@ class MultiViewController extends GetxController {
       final ctrl = slotControllers[i];
       if (ctrl != null) {
         try {
-          ctrl.stop();
-          ctrl.dispose();
-        } catch (_) {}
+          unawaited(ctrl.stop().whenComplete(() {
+            try {
+              ctrl.onClose();
+            } catch (_) {}
+          }));
+        } catch (_) {
+          try {
+            ctrl.onClose();
+          } catch (_) {}
+        }
+        slotControllers[i] = null;
       }
     }
     super.onClose();

@@ -34,6 +34,7 @@ service cloud.firestore {
     //   - expiresAt: timestamp (required, immutable, > request.time and <= request.time + 10m on create)
     //   - status: string (required, 'pending' on create -> 'completed' on update)
     //   - completedAt: timestamp (required on update)
+    //   - ownerUid: string (optional, immutable, == request.auth.uid when provided on create)
     //
     // ===============================================================
 
@@ -137,7 +138,8 @@ service cloud.firestore {
           'formData',
           'createdAt',
           'expiresAt',
-          'status'
+          'status',
+          'ownerUid'
         ]) &&
         hasRequiredFields([
           'code',
@@ -159,7 +161,17 @@ service cloud.firestore {
         data.expiresAt is timestamp &&
         data.expiresAt > request.time &&
         data.expiresAt <= request.time + duration.value(10, 'm') &&
-        data.status == 'pending';
+        data.status == 'pending' &&
+        (!('ownerUid' in data) ||
+         (isAuthenticated() &&
+          data.ownerUid is string &&
+          data.ownerUid == request.auth.uid));
+    }
+
+    function isPairingOwner() {
+      return 'ownerUid' in resource.data &&
+        resource.data.ownerUid is string &&
+        isOwner(resource.data.ownerUid);
     }
 
     function isValidPairingUpdate(code) {
@@ -177,7 +189,8 @@ service cloud.firestore {
           'providerType',
           'fieldDefs',
           'createdAt',
-          'expiresAt'
+          'expiresAt',
+          'ownerUid'
         ]) &&
         hasOnlyAllowedFields([
           'code',
@@ -187,7 +200,8 @@ service cloud.firestore {
           'createdAt',
           'expiresAt',
           'status',
-          'completedAt'
+          'completedAt',
+          'ownerUid'
         ]) &&
         hasRequiredFields([
           'code',
@@ -236,21 +250,26 @@ service cloud.firestore {
     }
 
     // Ephemeral TV-to-phone pairing sessions (5-minute TTL).
-    // Phone browsers read/submit a specific known code via get/update without
-    // requiring user login; collection listing is explicitly disabled.
+    // Phone browsers read pending sessions and submit a specific known code
+    // via get/update without requiring user login; collection listing is
+    // explicitly disabled. Once completed, only the creating owner (when
+    // ownerUid was recorded) can read the document, preventing exposure of
+    // submitted IPTV credentials in formData.
     match /pairings/{code} {
-      allow get: if resource.data.expiresAt > request.time;
+      allow get: if (resource.data.status == 'pending' &&
+          resource.data.expiresAt > request.time) ||
+        isPairingOwner();
       allow list: if false;
 
       allow create: if isValidPairingCreate(code);
       allow update: if isValidPairingUpdate(code);
 
-      // Completed or expired pairings can be cleaned up, and authenticated TV
-      // sessions can cancel their active pairing, while unauthenticated callers
-      // cannot wipe active pending pairings.
+      // Completed or expired pairings can be cleaned up, and only the creating
+      // owner (not arbitrary authenticated users) can cancel an active pending
+      // pairing.
       allow delete: if resource.data.status == 'completed' ||
         resource.data.expiresAt <= request.time ||
-        isAuthenticated();
+        isPairingOwner();
     }
 
     // Default deny everything else

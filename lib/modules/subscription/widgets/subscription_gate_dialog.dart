@@ -85,7 +85,7 @@ class SubscriptionGateDialog extends StatelessWidget {
                   Expanded(
                     child: ElevatedButton(
                       onPressed: () {
-                        Get.back(result: true);
+                        Get.back(result: false);
                         Get.toNamed(AppRoutes.subscription);
                       },
                       style: ElevatedButton.styleFrom(

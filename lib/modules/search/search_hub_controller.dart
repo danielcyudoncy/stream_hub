@@ -173,7 +173,10 @@ class SearchHubController extends GetxController {
     isLoading.value = false;
   }
 
+  int _searchGeneration = 0;
+
   Future<void> performSearch(String rawQuery) async {
+    final generation = ++_searchGeneration;
     final query = rawQuery.trim().toLowerCase();
     searchQuery.value = rawQuery.trim();
     if (query.isEmpty) {
@@ -196,11 +199,14 @@ class SearchHubController extends GetxController {
               : null);
 
       if (repo == null) {
-        isLoading.value = false;
+        if (generation == _searchGeneration && !isClosed) {
+          isLoading.value = false;
+        }
         return;
       }
 
       final allItems = await repo.getAllItems();
+      if (generation != _searchGeneration || isClosed) return;
       final scoredItems = <({MediaItem item, int score})>[];
 
       // Check if user explicitly searched for a recognized genre (e.g. "News", "Sports", "Kids", "Action")

@@ -217,6 +217,7 @@ class MediaKitPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
     });
 
     _playingSub = _player!.stream.playing.listen((playing) {
+      if (_disposed) return;
       if (playing) {
         _setPlaybackState(PlaybackState.playing);
       } else if (_currentState == PlaybackState.playing ||
@@ -226,6 +227,7 @@ class MediaKitPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
     });
 
     _bufferingSub = _player!.stream.buffering.listen((buffering) {
+      if (_disposed) return;
       if (buffering) {
         _setPlaybackState(PlaybackState.buffering);
       } else {
@@ -234,12 +236,14 @@ class MediaKitPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
     });
 
     _completedSub = _player!.stream.completed.listen((completed) {
+      if (_disposed) return;
       if (completed) {
         _setPlaybackState(PlaybackState.completed);
       }
     });
 
     _subtitleSub = _player!.stream.subtitle.listen((lines) {
+      if (_disposed || _subtitleController.isClosed) return;
       final text = lines.join('\n').trim();
       _subtitleController.add(text);
     });
@@ -256,6 +260,7 @@ class MediaKitPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
     });
 
     _errorSub = _player!.stream.error.listen((error) {
+      if (_disposed) return;
       final errorStr = error.toString().toLowerCase();
       // Filter out non-fatal mpv informational notices
       if (errorStr.contains('cannot seek in this stream') ||

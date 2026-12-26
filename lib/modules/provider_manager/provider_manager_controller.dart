@@ -75,7 +75,9 @@ class ProviderManagerController extends GetxController {
     }
   }
 
-  Future<void> createProvider(ProviderModel provider) async {
+  Timer? _syncResetTimer;
+
+  Future<bool> createProvider(ProviderModel provider, {bool showSnackbar = true}) async {
     try {
       isLoading.value = true;
       errorMessage.value = '';
@@ -86,23 +88,47 @@ class ProviderManagerController extends GetxController {
       await _repository.createProvider(provider);
       await loadProviders();
       unawaited(_syncProvider(provider));
-      Get.snackbar(
-        'Success',
-        'Provider "${provider.name}" created. Importing playlist...',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Get.theme.colorScheme.surfaceContainerHighest,
-        colorText: Get.theme.colorScheme.onSurface,
-      );
+      if (showSnackbar) {
+        showCreatedSnackbar(provider.name);
+      }
+      return true;
     } on ApplicationException catch (e) {
       errorMessage.value = e.message;
+      return false;
     } catch (e) {
       errorMessage.value = 'Failed to create provider.';
+      return false;
     } finally {
       isLoading.value = false;
     }
   }
 
+  void showCreatedSnackbar(String name) {
+    try {
+      Get.snackbar(
+        'Success',
+        'Provider "$name" created. Importing playlist...',
+        snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: Get.theme.colorScheme.surfaceContainerHighest,
+        colorText: Get.theme.colorScheme.onSurface,
+      );
+    } catch (_) {}
+  }
+
+  void showUpdatedSnackbar(String name) {
+    try {
+      Get.snackbar(
+        'Success',
+        'Provider "$name" updated.',
+        snackPosition: SnackPosition.BOTTOM,
+        backgroundColor: Get.theme.colorScheme.surfaceContainerHighest,
+        colorText: Get.theme.colorScheme.onSurface,
+      );
+    } catch (_) {}
+  }
+
   Future<void> _syncProvider(ProviderModel provider) async {
+    _syncResetTimer?.cancel();
     _syncService.isSyncing.value = true;
     _syncService.syncProgress.value = 0.0;
     _syncService.activeProviderName.value = provider.name;
@@ -118,14 +144,15 @@ class ProviderManagerController extends GetxController {
       );
     }
     await loadProviders();
-    Future.delayed(const Duration(seconds: 3), () {
+    _syncResetTimer?.cancel();
+    _syncResetTimer = Timer(const Duration(seconds: 3), () {
       _syncService.isSyncing.value = false;
       _syncService.currentSyncMessage.value = '';
       _syncService.activeProviderName.value = '';
     });
   }
 
-  Future<void> updateProvider(ProviderModel provider) async {
+  Future<bool> updateProvider(ProviderModel provider, {bool showSnackbar = true}) async {
     try {
       isLoading.value = true;
       errorMessage.value = '';
@@ -136,17 +163,16 @@ class ProviderManagerController extends GetxController {
       final updated = await _repository.updateProvider(provider);
       await loadProviders();
       unawaited(_syncProvider(updated));
-      Get.snackbar(
-        'Success',
-        'Provider "${provider.name}" updated.',
-        snackPosition: SnackPosition.BOTTOM,
-        backgroundColor: Get.theme.colorScheme.surfaceContainerHighest,
-        colorText: Get.theme.colorScheme.onSurface,
-      );
+      if (showSnackbar) {
+        showUpdatedSnackbar(provider.name);
+      }
+      return true;
     } on ApplicationException catch (e) {
       errorMessage.value = e.message;
+      return false;
     } catch (e) {
       errorMessage.value = 'Failed to update provider.';
+      return false;
     } finally {
       isLoading.value = false;
     }
@@ -196,9 +222,15 @@ class ProviderManagerController extends GetxController {
       if (original == null) {
         throw const ValidationException(message: 'Provider not found.');
       }
+      var duplicateName = '${original.name} (Copy)';
+      var suffix = 2;
+      while (await _repository.providerNameExists(duplicateName)) {
+        duplicateName = '${original.name} (Copy $suffix)';
+        suffix++;
+      }
       final duplicate = ProviderModel(
         id: _generateId(),
-        name: '${original.name} (Copy)',
+        name: duplicateName,
         providerType: original.providerType,
         serverUrl: original.serverUrl,
         username: original.username,

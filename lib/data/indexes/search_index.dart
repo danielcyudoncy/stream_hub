@@ -27,18 +27,22 @@ class SearchIndex {
     final providerType = item.providerType.toString();
     _indexField(providerType, item.id);
 
-    final cast = item.metadata['cast'] as List?;
-    if (cast != null) {
+    final cast = item.metadata['cast'];
+    if (cast is List) {
       for (final person in cast) {
         _indexField(person.toString(), item.id);
       }
+    } else if (cast is String && cast.isNotEmpty) {
+      _indexField(cast, item.id);
     }
 
-    final directors = item.metadata['directors'] as List?;
-    if (directors != null) {
+    final directors = item.metadata['directors'];
+    if (directors is List) {
       for (final director in directors) {
         _indexField(director.toString(), item.id);
       }
+    } else if (directors is String && directors.isNotEmpty) {
+      _indexField(directors, item.id);
     }
   }
 

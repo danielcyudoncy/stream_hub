@@ -556,6 +556,11 @@ class MovieDetailsController extends GetxController {
 
   void selectMovie(MediaItem item) {
     movieRx.value = item;
+    playableItem.value = null;
+    isAvailableInLibrary.value = true;
+    matchResult.value = null;
+    trailerUrl.value = '';
+    isWatchlistNotified.value = false;
     isFavorite.value = item.favorite;
     cast.assignAll(item.castMembers);
     _checkFavoriteState(item);

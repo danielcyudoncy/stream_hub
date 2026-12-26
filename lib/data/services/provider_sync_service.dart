@@ -88,11 +88,7 @@ class ProviderSyncService extends GetxService {
       currentSyncMessage.value = 'All playlists up to date';
       return results;
     } finally {
-      Future.delayed(const Duration(seconds: 3), () {
-        isSyncing.value = false;
-        currentSyncMessage.value = '';
-        activeProviderName.value = '';
-      });
+      _scheduleSyncReset();
     }
   }
 
@@ -130,11 +126,7 @@ class ProviderSyncService extends GetxService {
         totalCount: enabledProviders.length,
       );
     } else {
-      Future.delayed(const Duration(seconds: 3), () {
-        isSyncing.value = false;
-        currentSyncMessage.value = '';
-        activeProviderName.value = '';
-      });
+      _scheduleSyncReset();
     }
 
     return result;
@@ -164,12 +156,28 @@ class ProviderSyncService extends GetxService {
         error: e,
       );
     } finally {
-      Future.delayed(const Duration(seconds: 3), () {
-        isSyncing.value = false;
-        currentSyncMessage.value = '';
-        activeProviderName.value = '';
-      });
+      _scheduleSyncReset();
     }
+  }
+
+  Timer? _resetTimer;
+
+  void _scheduleSyncReset() {
+    _resetTimer?.cancel();
+    _resetTimer = Timer(const Duration(seconds: 3), () {
+      isSyncing.value = false;
+      currentSyncMessage.value = '';
+      activeProviderName.value = '';
+    });
+  }
+
+  Future<ProviderModel?> _mergeProviderUpdate(
+    ProviderModel fallback,
+    ProviderModel Function(ProviderModel current) transform,
+  ) async {
+    final latest = await _repository.getProviderById(fallback.id);
+    if (latest == null) return null; // Provider was deleted during sync.
+    return _repository.updateProvider(transform(latest));
   }
 
   Future<ProviderSyncResult> syncProvider(ProviderModel provider) async {
@@ -205,8 +213,9 @@ class ProviderSyncService extends GetxService {
 
         _bumpSyncProgress(0.85);
         currentSyncMessage.value = 'Saving playlist "${provider.name}"...';
-        await _repository.updateProvider(
-          provider.copyWith(
+        await _mergeProviderUpdate(
+          provider,
+          (latest) => latest.copyWith(
             status: ProviderStatus.active,
             lastSync: DateTime.now(),
             accountCreatedAt: account?.createdAt,
@@ -228,8 +237,9 @@ class ProviderSyncService extends GetxService {
         return ProviderSyncResult(provider: provider, success: true);
       } else {
         currentSyncMessage.value = '';
-        await _repository.updateProvider(
-          provider.copyWith(status: ProviderStatus.error),
+        await _mergeProviderUpdate(
+          provider,
+          (latest) => latest.copyWith(status: ProviderStatus.error),
         );
         return ProviderSyncResult(
           provider: provider,
@@ -245,8 +255,9 @@ class ProviderSyncService extends GetxService {
       );
       currentSyncMessage.value = '';
       try {
-        await _repository.updateProvider(
-          provider.copyWith(status: ProviderStatus.error),
+        await _mergeProviderUpdate(
+          provider,
+          (latest) => latest.copyWith(status: ProviderStatus.error),
         );
       } catch (_) {}
       return ProviderSyncResult(provider: provider, success: false, message: message);

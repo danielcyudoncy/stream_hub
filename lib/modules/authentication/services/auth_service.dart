@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart' as firebase_auth;
@@ -15,6 +16,7 @@ class AuthService extends GetxService {
   GoogleSignIn? _googleSignIn;
 
   firebase_auth.FirebaseAuth? _auth;
+  StreamSubscription<firebase_auth.User?>? _authStateSubscription;
   bool _authInitialized = false;
 
   GoogleSignIn get _googleSignInInstance {
@@ -38,7 +40,8 @@ class AuthService extends GetxService {
     try {
       _auth = firebase_auth.FirebaseAuth.instance;
       _authInitialized = true;
-      _auth!.authStateChanges().listen((user) {
+      await _authStateSubscription?.cancel();
+      _authStateSubscription = _auth!.authStateChanges().listen((user) {
         _logger.info('Auth state changed: ${user?.uid ?? "signed_out"}', tag: 'AuthService');
       });
     } catch (e) {
@@ -160,8 +163,17 @@ class AuthService extends GetxService {
       }
       await user.updateDisplayName(fullName.trim());
       await user.sendEmailVerification();
-      _logger.info('Registration successful for: ${user.uid}', tag: 'AuthService');
-      return _mapFirebaseUser(user);
+      try {
+        await user.reload().timeout(const Duration(seconds: 3));
+      } catch (reloadErr) {
+        _logger.warning(
+          'Post-registration user reload skipped ($reloadErr)',
+          tag: 'AuthService',
+        );
+      }
+      final refreshed = _auth!.currentUser ?? user;
+      _logger.info('Registration successful for: ${refreshed.uid}', tag: 'AuthService');
+      return _mapFirebaseUser(refreshed);
     } on firebase_auth.FirebaseAuthException catch (e) {
       _logger.error('Registration failed', tag: 'AuthService', error: e);
       throw _mapFirebaseAuthException(e);
@@ -173,11 +185,10 @@ class AuthService extends GetxService {
 
   Future<void> sendPasswordResetEmail(String email) async {
     if (!_isReady) {
-      _logger.info(
-        'Firebase is unavailable, mock password reset email acknowledged for: $email',
-        tag: 'AuthService',
+      throw const AuthenticationException(
+        message: 'Authentication service is unavailable. Please check your connection and try again.',
+        code: 'firebase-unavailable',
       );
-      return;
     }
     try {
       _logger.info('Sending password reset email to: $email', tag: 'AuthService');
@@ -316,13 +327,24 @@ class AuthService extends GetxService {
     if (!_isReady) return;
     try {
       _logger.info('Logging out user...', tag: 'AuthService');
-      await _googleSignInInstance.signOut();
+      try {
+        await _googleSignInInstance.signOut();
+      } catch (e) {
+        _logger.warning('Google sign-out skipped during logout: $e', tag: 'AuthService');
+      }
       await _auth!.signOut();
       _logger.info('Logout successful.', tag: 'AuthService');
     } catch (e) {
       _logger.error('Error during logout', tag: 'AuthService', error: e);
       rethrow;
     }
+  }
+
+  @override
+  void onClose() {
+    _authStateSubscription?.cancel();
+    _authStateSubscription = null;
+    super.onClose();
   }
 
   Future<void> deleteAccount() async {

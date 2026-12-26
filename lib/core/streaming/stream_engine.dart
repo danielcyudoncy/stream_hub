@@ -130,8 +130,6 @@ class StreamEngine {
       fallbackUrl: fallbackUrl,
     );
 
-    streamCache.putSession(playable);
-
     if (validate) {
       final validation = await streamValidator.validate(
         playable,
@@ -145,6 +143,8 @@ class StreamEngine {
         );
       }
     }
+
+    streamCache.putSession(playable);
 
     stopwatch.stop();
     logger.debug(
@@ -181,8 +181,11 @@ class StreamEngine {
     required Map<String, dynamic> itemMetadata,
     String? fallbackUrl,
   }) async {
+    final redactedFallback = fallbackUrl != null
+        ? SensitiveDataRedactor.redactUrl(fallbackUrl)
+        : null;
     logger.info(
-      '[StreamEngineDebug] mediaItemId=$mediaItemId, providerSession.baseUrl=${providerSession.baseUrl}, providerSession.type=${providerSession.providerType}, metadata=$itemMetadata, fallbackUrl=$fallbackUrl',
+      '[StreamEngineDebug] mediaItemId=$mediaItemId, providerSession.baseUrl=${providerSession.baseUrl}, providerSession.type=${providerSession.providerType}, metadataKeys=${itemMetadata.keys.toList()}, fallbackUrl=$redactedFallback',
       tag: 'StreamEngine',
     );
     final sourceUrl = _extractSourceUrl(
@@ -428,7 +431,8 @@ class StreamEngine {
       final typeSegment = isVod ? 'movie' : 'live';
       final u = providerSession.username ?? '';
       final p = providerSession.password ?? '';
-      return '${providerSession.baseUrl}/$typeSegment/$u/$p/$streamId.$ext';
+      final base = providerSession.baseUrl!.replaceAll(RegExp(r'/+$'), '');
+      return '$base/$typeSegment/$u/$p/$streamId.$ext';
     }
 
     return null;
@@ -497,8 +501,9 @@ class StreamEngine {
 
         // For HTTP streams, pre-probe redirects so the player connects directly to the CDN node
         if (uri.scheme == 'http') {
+          HttpClient? client;
           try {
-            final client = HttpClient()
+            client = HttpClient()
               ..connectionTimeout = const Duration(seconds: 3);
             final req = await client.getUrl(Uri.parse(resolvedUrl));
             req.headers.set(
@@ -516,15 +521,26 @@ class StreamEngine {
                 resp.statusCode == HttpStatus.temporaryRedirect) {
               final location = resp.headers.value(HttpHeaders.locationHeader);
               if (location != null && location.isNotEmpty) {
+                final redirectUri = Uri.tryParse(location);
+                if (redirectUri != null && redirectUri.host.isNotEmpty) {
+                  headers['Host'] = redirectUri.hasPort
+                      ? '${redirectUri.host}:${redirectUri.port}'
+                      : redirectUri.host;
+                } else {
+                  headers.remove('Host');
+                }
                 logger.info(
-                  'Stream redirected to CDN endpoint: $location',
+                  'Stream redirected to CDN endpoint: ${SensitiveDataRedactor.redactUrl(location)}',
                   tag: 'StreamEngine',
                 );
                 return location;
               }
             }
             await resp.drain();
-          } catch (_) {}
+          } catch (_) {
+          } finally {
+            client?.close(force: false);
+          }
         }
 
         return resolvedUrl;

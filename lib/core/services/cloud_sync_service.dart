@@ -126,6 +126,13 @@ class CloudSyncService extends GetxService implements SyncService {
   }
 
   @override
+  void onClose() {
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
+    super.onClose();
+  }
+
+  @override
   void schedulePush() {
     if (!_isCloudSyncEnabled.value) return;
     _debounceTimer?.cancel();
@@ -308,12 +315,22 @@ class CloudSyncService extends GetxService implements SyncService {
           final posMs = (remoteMap['positionMs'] as num?)?.toInt() ?? 0;
           final durationMs = (remoteMap['durationMs'] as num?)?.toInt() ?? 0;
           if (posMs > 0 && durationMs > 0) {
+            final providerTypeName = remoteMap['providerType']?.toString();
+            final mediaTypeName = remoteMap['mediaType']?.toString();
+            final providerType = MediaSourceType.values.firstWhere(
+              (t) => t.name == providerTypeName,
+              orElse: () => MediaSourceType.m3u,
+            );
+            final mediaType = MediaType.values.firstWhere(
+              (t) => t.name == mediaTypeName,
+              orElse: () => MediaType.channel,
+            );
             final mockItem = MediaItem(
               id: entry.key,
               title: remoteMap['title']?.toString() ?? 'Media',
               providerId: remoteMap['providerId']?.toString() ?? '',
-              providerType: MediaSourceType.m3u,
-              mediaType: MediaType.channel,
+              providerType: providerType,
+              mediaType: mediaType,
               createdAt: remoteDate,
               updatedAt: remoteDate,
             );
@@ -371,39 +388,46 @@ class CloudSyncService extends GetxService implements SyncService {
     try {
       final snapshot = await docRef.get();
       final localSettingsRaw = db.settingsBox.get('settings');
-      final localMap = localSettingsRaw is Map ? Map<String, dynamic>.from(localSettingsRaw) : <String, dynamic>{};
+        final localMap = localSettingsRaw is Map ? Map<String, dynamic>.from(localSettingsRaw) : <String, dynamic>{};
+        // Never sync parental PIN hash to Firestore.
+        localMap.remove('parentalPin');
 
-      if (!snapshot.exists) {
-        if (localMap.isNotEmpty) {
+        if (!snapshot.exists) {
+          if (localMap.isNotEmpty) {
+            await docRef.set({
+              'preferences': localMap,
+              'updatedAt': FieldValue.serverTimestamp(),
+            });
+          }
+          return;
+        }
+
+        final cloudData = snapshot.data();
+        final remotePrefs = (cloudData?['preferences'] as Map?)?.cast<String, dynamic>() ?? {};
+        remotePrefs.remove('parentalPin');
+        final remoteUpdated = (cloudData?['updatedAt'] as Timestamp?)?.toDate() ?? DateTime.fromMillisecondsSinceEpoch(0);
+
+        final localUpdatedMillis = localMap['updatedAt'] as int?;
+        final localUpdated = localUpdatedMillis != null
+            ? DateTime.fromMillisecondsSinceEpoch(localUpdatedMillis)
+            : DateTime.fromMillisecondsSinceEpoch(0);
+
+        if (remoteUpdated.isAfter(localUpdated) && remotePrefs.isNotEmpty) {
+          // Preserve local parentalPin when applying remote preferences.
+          final merged = Map<String, dynamic>.from(remotePrefs);
+          if (localSettingsRaw is Map && localSettingsRaw['parentalPin'] != null) {
+            merged['parentalPin'] = localSettingsRaw['parentalPin'];
+          }
+          await db.settingsBox.put('settings', merged);
+        } else if (localUpdated.isAfter(remoteUpdated) && localMap.isNotEmpty) {
+          // Local is newer, update cloud
           await docRef.set({
             'preferences': localMap,
             'updatedAt': FieldValue.serverTimestamp(),
-          });
+          }, SetOptions(merge: true));
         }
-        return;
+      } catch (e) {
+        _logger.warning('Failed to sync preferences: $e', tag: 'CloudSyncService');
       }
-
-      final cloudData = snapshot.data();
-      final remotePrefs = (cloudData?['preferences'] as Map?)?.cast<String, dynamic>() ?? {};
-      final remoteUpdated = (cloudData?['updatedAt'] as Timestamp?)?.toDate() ?? DateTime.fromMillisecondsSinceEpoch(0);
-
-      final localUpdatedMillis = localMap['updatedAt'] as int?;
-      final localUpdated = localUpdatedMillis != null
-          ? DateTime.fromMillisecondsSinceEpoch(localUpdatedMillis)
-          : DateTime.fromMillisecondsSinceEpoch(0);
-
-      if (remoteUpdated.isAfter(localUpdated) && remotePrefs.isNotEmpty) {
-        // Remote is newer, update local settings
-        await db.settingsBox.put('settings', remotePrefs);
-      } else if (localUpdated.isAfter(remoteUpdated) && localMap.isNotEmpty) {
-        // Local is newer, update cloud
-        await docRef.set({
-          'preferences': localMap,
-          'updatedAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      }
-    } catch (e) {
-      _logger.warning('Failed to sync preferences: $e', tag: 'CloudSyncService');
-    }
   }
 }

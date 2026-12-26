@@ -88,10 +88,13 @@ class MiniPlayerPage extends GetView<PlayerController> {
                           fit: StackFit.expand,
                           children: [
                             Container(color: Colors.black),
-                            KeepScreenOn(
-                              child: controller.playbackController.engine.adapter
-                                  .buildPlayerWidget(),
-                            ),
+                            Obx(() {
+                              controller.playbackController.engine.engineKindRx.value;
+                              return KeepScreenOn(
+                                child: controller.playbackController.engine.adapter
+                                    .buildPlayerWidget(),
+                              );
+                            }),
                             if (state == PlaybackState.buffering ||
                                 state == PlaybackState.loading)
                               Container(

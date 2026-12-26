@@ -206,7 +206,7 @@ class SubscriptionModel {
       updatedAt: json['updatedAt'] != null
           ? DateTime.tryParse(json['updatedAt'] as String) ?? DateTime.now()
           : DateTime.now(),
-      isAutoRenewing: json['isAutoRenewing'] as bool? ?? true,
+      isAutoRenewing: json['isAutoRenewing'] as bool? ?? false,
     );
   }
 

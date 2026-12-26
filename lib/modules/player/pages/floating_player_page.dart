@@ -162,10 +162,13 @@ class _FloatingPlayerPageState extends State<FloatingPlayerPage> {
                     fit: StackFit.expand,
                     children: [
                       // Video Player Widget
-                      KeepScreenOn(
-                        child: _controller.playbackController.engine.adapter
-                            .buildPlayerWidget(),
-                      ),
+                      Obx(() {
+                        _controller.playbackController.engine.engineKindRx.value;
+                        return KeepScreenOn(
+                          child: _controller.playbackController.engine.adapter
+                              .buildPlayerWidget(),
+                        );
+                      }),
 
                       // Buffering indicator
                       if (state == PlaybackState.buffering ||

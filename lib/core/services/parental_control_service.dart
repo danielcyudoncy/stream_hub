@@ -149,13 +149,23 @@ class ParentalControlService extends GetxService {
     if (newPin.trim().length != 4) {
       throw ArgumentError('Parental PIN must be exactly 4 digits');
     }
+    if (_settingsService == null) {
+      _logger?.warning(
+        'Cannot set parental PIN: SettingsService unavailable',
+        tag: 'ParentalControlService',
+      );
+      return false;
+    }
     final hashed = hashPin(newPin);
     try {
-      await _settingsService?.updateParentalLock(
+      await _settingsService.updateParentalLock(
         enabled: true,
         hashedPin: hashed,
       );
       await refreshSettings();
+      if (!hasPin || !isParentalLockEnabled) {
+        return false;
+      }
       unlock();
       return true;
     } catch (e) {

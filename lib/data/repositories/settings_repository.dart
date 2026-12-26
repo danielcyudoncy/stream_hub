@@ -55,10 +55,22 @@ class SettingsRepository extends GetxService {
     }
   }
 
+  SettingsModel _defaultSettings() {
+    final now = DateTime.now();
+    return SettingsModel(
+      id: 'default',
+      themeMode: 'system',
+      language: 'en',
+      notificationsEnabled: true,
+      parentalLockEnabled: false,
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
+
   Future<void> updateThemeMode(String themeMode) async {
     try {
-      final settings = await getSettings();
-      if (settings == null) return;
+      final settings = await getSettings() ?? _defaultSettings();
       final updated = settings.copyWith(themeMode: themeMode, updatedAt: DateTime.now());
       await saveSettings(updated);
     } catch (e) {
@@ -69,8 +81,7 @@ class SettingsRepository extends GetxService {
 
   Future<void> updateLanguage(String language) async {
     try {
-      final settings = await getSettings();
-      if (settings == null) return;
+      final settings = await getSettings() ?? _defaultSettings();
       final updated = settings.copyWith(language: language, updatedAt: DateTime.now());
       await saveSettings(updated);
     } catch (e) {
@@ -81,8 +92,7 @@ class SettingsRepository extends GetxService {
 
   Future<void> updateActiveProfileId(String? profileId) async {
     try {
-      final settings = await getSettings();
-      if (settings == null) return;
+      final settings = await getSettings() ?? _defaultSettings();
       final updated = settings.copyWith(activeProfileId: profileId, updatedAt: DateTime.now());
       await saveSettings(updated);
     } catch (e) {
@@ -93,8 +103,7 @@ class SettingsRepository extends GetxService {
 
   Future<void> updateParentalLock({required bool enabled, String? hashedPin}) async {
     try {
-      final settings = await getSettings();
-      if (settings == null) return;
+      final settings = await getSettings() ?? _defaultSettings();
       final updated = settings.copyWith(
         parentalLockEnabled: enabled,
         parentalPin: hashedPin ?? settings.parentalPin,
@@ -109,8 +118,7 @@ class SettingsRepository extends GetxService {
 
   Future<void> clearCacheTimestamp() async {
     try {
-      final settings = await getSettings();
-      if (settings == null) return;
+      final settings = await getSettings() ?? _defaultSettings();
       final updated = settings.copyWith(lastCacheClear: DateTime.now(), updatedAt: DateTime.now());
       await saveSettings(updated);
     } catch (e) {

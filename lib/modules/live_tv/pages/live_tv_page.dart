@@ -274,33 +274,47 @@ class _LiveTVPageState extends State<LiveTVPage> {
       }
     }
 
-    final mainScaffold = PopScope(
-      canPop: !controller.isFullscreenMode.value,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        if (controller.isFullscreenMode.value) {
-          controller.exitFullscreen();
-        }
-      },
-      child: Obx(() {
-        if (controller.isLoading.value) {
-          return const AppScaffold(
+    final mainScaffold = Obx(() {
+      final isFullscreen = controller.isFullscreenMode.value;
+      if (controller.isLoading.value) {
+        return PopScope(
+          canPop: !isFullscreen,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            if (controller.isFullscreenMode.value) {
+              controller.exitFullscreen();
+            }
+          },
+          child: const AppScaffold(
             title: 'Live TV',
             showAppBar: false,
             resizeToAvoidBottomInset: false,
             body: LiveTvSkeleton(),
+          ),
+        );
+      }
+
+      final filtered = controller.filteredChannels;
+      final isList = controller.selectedView.value == 'list';
+      final query = controller.searchQuery.value;
+      final favoritesOnly = controller.showFavoritesOnly.value;
+      final selectedCat = controller.selectedCategory.value;
+
+      PopScope wrapPop(Widget child) => PopScope(
+            canPop: !isFullscreen,
+            onPopInvokedWithResult: (didPop, _) {
+              if (didPop) return;
+              if (controller.isFullscreenMode.value) {
+                controller.exitFullscreen();
+              }
+            },
+            child: child,
           );
-        }
 
-        final filtered = controller.filteredChannels;
-        final isList = controller.selectedView.value == 'list';
-        final query = controller.searchQuery.value;
-        final favoritesOnly = controller.showFavoritesOnly.value;
-        final selectedCat = controller.selectedCategory.value;
-
-        // Intentional Fullscreen Toggle Mode (Preserves stream continuously!)
-        if (controller.isFullscreenMode.value) {
-          return AppScaffold(
+      // Intentional Fullscreen Toggle Mode (Preserves stream continuously!)
+      if (isFullscreen) {
+        return wrapPop(
+          AppScaffold(
             title: 'Live TV',
             showAppBar: false,
             showNavigation: false,
@@ -315,12 +329,14 @@ class _LiveTVPageState extends State<LiveTVPage> {
                 autofocus: true,
               ),
             ),
-          );
-        }
+          ),
+        );
+      }
 
-        // Landscape 2-Pane Side-by-Side View (Player on left, channels on right)
-        if (isLandscape && !isDesktop) {
-          return AppScaffold(
+      // Landscape 2-Pane Side-by-Side View (Player on left, channels on right)
+      if (isLandscape && !isDesktop) {
+        return wrapPop(
+          AppScaffold(
             title: 'Live TV',
             showAppBar: false,
             resizeToAvoidBottomInset: false,
@@ -449,11 +465,13 @@ class _LiveTVPageState extends State<LiveTVPage> {
                 );
               },
             ),
-          );
-        }
+          ),
+        );
+      }
 
-        // Default Portrait View: Pinned Top Section + Independent Channel List Below
-        return AppScaffold(
+      // Default Portrait View: Pinned Top Section + Independent Channel List Below
+      return wrapPop(
+        AppScaffold(
           title: 'Live TV',
           showAppBar: false,
           resizeToAvoidBottomInset: false,
@@ -566,9 +584,9 @@ class _LiveTVPageState extends State<LiveTVPage> {
               ),
             ],
           ),
-        );
-      }),
-    );
+        ),
+      );
+    });
 
     if (!_isPiPSupported || _floating == null || isTV || isDesktop) {
       return mainScaffold;

@@ -229,6 +229,11 @@ class PlayerController extends GetxController {
   }
 
   Future<void> _loadBackgroundChannels() async {
+    final activeOrPending = currentItem ?? _pendingItem;
+    if (activeOrPending != null &&
+        activeOrPending.mediaType != MediaType.channel) {
+      return;
+    }
     try {
       List<MediaItem> allChannels = [];
       if (catalogRepository != null) {
@@ -244,6 +249,10 @@ class PlayerController extends GetxController {
         allChannels = Get.find<MediaLibrary>().getLiveTV();
       }
       if (allChannels.isNotEmpty) {
+        final nowItem = currentItem ?? _pendingItem;
+        if (nowItem != null && nowItem.mediaType != MediaType.channel) {
+          return;
+        }
         final currentId = _pendingCurrentId ?? itemId ?? currentItem?.id;
         final foundIdx = currentId != null
             ? allChannels.indexWhere((c) => c.id == currentId)
@@ -518,6 +527,12 @@ class PlayerController extends GetxController {
     if (!playbackController.engine.isInitialized) {
       await playbackController.engine.initialize();
     }
+    if (isClosed) return;
+    // Skip overwriting episode/movie lists with live TV channels when playing VOD.
+    final playingItem = currentItem ?? _pendingItem;
+    if (playingItem != null && playingItem.mediaType != MediaType.channel) {
+      return;
+    }
     Duration? effectiveResume = resumePosition;
     if (effectiveResume == null &&
         mediaItem.mediaType != MediaType.channel &&
@@ -542,6 +557,7 @@ class PlayerController extends GetxController {
       }
       return;
     }
+    _persistCurrentProgress();
     final startedAt = DateTime.now();
     PlayableSession? playableSession;
     _pendingItem = item;
@@ -575,8 +591,10 @@ class PlayerController extends GetxController {
         }
       }
 
-      // Check if there is a resume position to use
-      Duration? resume = resumePosition ?? this.resumePosition;
+      // Check if there is a resume position to use. Only fall back to the
+      // initial route's `this.resumePosition` for that original item.
+      Duration? resume = resumePosition ??
+          (itemId != null && targetItem.id == itemId ? this.resumePosition : null);
       if (resume == null &&
           targetItem.mediaType != MediaType.channel &&
           playbackRepository != null) {
@@ -602,6 +620,7 @@ class PlayerController extends GetxController {
         providerId: targetItem.providerId,
         fallbackUrl: fallbackUrl,
       );
+      if (generation != _playGeneration || isClosed) return;
       playableSession = resolved;
       await playWithSession(targetItem, resolved, resumePosition: resume);
     } catch (e, st) {
@@ -729,35 +748,33 @@ class PlayerController extends GetxController {
         _syncChannelsToNativeAdapter();
       };
       channelAdapter.onSwitchChannelRequested = (index, channelId) async {
+        MediaItem? item;
+        int resolvedIndex = -1;
         if (index >= 0 && index < channelList.length) {
-          _currentChannelIndex = index;
-          final item = channelList[index];
-          _recordPlayback(item);
-          isFavoriteRx.value = item.favorite;
-          final streamUrl =
-              (item is Channel ? item.streamUrl : null) ??
-              item.metadata['streamUrl']?.toString() ??
-              item.metadata['stream_url']?.toString() ??
-              item.metadata['url']?.toString();
-          if (streamUrl == null || streamUrl.isEmpty) {
-            await playMediaItem(item);
-          }
+          resolvedIndex = index;
+          item = channelList[index];
         } else if (channelId != null) {
           final foundIndex = channelList.indexWhere((c) => c.id == channelId);
           if (foundIndex != -1) {
-            _currentChannelIndex = foundIndex;
-            final item = channelList[foundIndex];
-            _recordPlayback(item);
-            isFavoriteRx.value = item.favorite;
-            final streamUrl =
-                (item is Channel ? item.streamUrl : null) ??
-                item.metadata['streamUrl']?.toString() ??
-                item.metadata['stream_url']?.toString() ??
-                item.metadata['url']?.toString();
-            if (streamUrl == null || streamUrl.isEmpty) {
-              await playMediaItem(item);
-            }
+            resolvedIndex = foundIndex;
+            item = channelList[foundIndex];
           }
+        }
+        if (item == null) return;
+        if (!await _checkParentalGate(item: item)) {
+          await stop();
+          return;
+        }
+        _currentChannelIndex = resolvedIndex;
+        _recordPlayback(item);
+        isFavoriteRx.value = item.favorite;
+        final streamUrl =
+            (item is Channel ? item.streamUrl : null) ??
+            item.metadata['streamUrl']?.toString() ??
+            item.metadata['stream_url']?.toString() ??
+            item.metadata['url']?.toString();
+        if (streamUrl == null || streamUrl.isEmpty) {
+          await playMediaItem(item);
         }
       };
     }
@@ -912,8 +929,11 @@ class PlayerController extends GetxController {
   Future<void> stopAndClose() async {
     final usesNativeActivity =
         playbackController.engine.adapter is ExternalNativePlayerCapable;
+    final alreadyIdleOrStopped =
+        playbackController.engine.stateRx.value == PlaybackState.stopped ||
+        playbackController.engine.stateRx.value == PlaybackState.idle;
     await stop();
-    if (!usesNativeActivity) {
+    if (!usesNativeActivity || alreadyIdleOrStopped) {
       Get.back();
     }
   }

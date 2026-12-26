@@ -60,7 +60,7 @@ class _MoviesHeroCarouselState extends State<MoviesHeroCarousel> {
     if (widget.movies.length <= 1) return;
     _autoPlayTimer?.cancel();
     _autoPlayTimer = Timer.periodic(widget.autoPlayInterval, (_) {
-      if (!mounted) return;
+      if (!mounted || !_pageController.hasClients) return;
       final nextPage = (_currentPage + 1) % widget.movies.length;
       _pageController.animateToPage(
         nextPage,
