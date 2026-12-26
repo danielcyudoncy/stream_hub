@@ -480,6 +480,9 @@ class VlcPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
   }
 
   @override
+  Future<void> setSubtitleFontSize(double fontSize) async {}
+
+  @override
   Future<void> setSubtitleTrack(String trackId) async {
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) return;

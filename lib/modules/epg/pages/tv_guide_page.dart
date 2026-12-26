@@ -1,6 +1,8 @@
 // modules/epg/pages/tv_guide_page.dart
 import 'dart:ui';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:stream_hub/core/services/clean_logo_service.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:intl/intl.dart';
@@ -1028,28 +1030,54 @@ class _TVGuidePageState extends State<TVGuidePage> {
                                   ),
                                 ),
                                 child: Center(
-                                  child:
-                                      (active.poster != null &&
-                                          active.poster!.isNotEmpty)
-                                      ? Image.network(
-                                          active.poster!,
-                                          width: 38,
-                                          height: 38,
-                                          errorBuilder: (_, _, _) => Icon(
-                                            Icons.tv,
-                                            color: colorScheme.onSurface,
-                                          ),
-                                        )
-                                      : Text(
-                                          active.title.isNotEmpty
-                                              ? active.title
-                                                    .substring(0, 1)
-                                                    .toUpperCase()
-                                              : 'TV',
-                                          style: AppTypography.getTitle(
-                                            color: colorScheme.primary,
-                                          ),
-                                        ),
+                                  child: Builder(builder: (context) {
+                                    final resolved = CleanLogoService.resolve(
+                                      active,
+                                      providerPoster: active.poster,
+                                    );
+                                    final primaryUrl = resolved.primaryUrl;
+                                    final fallbackUrl = resolved.fallbackUrl;
+                                    Widget textFallback() => Text(
+                                      active.title.isNotEmpty
+                                          ? active.title
+                                              .substring(0, 1)
+                                              .toUpperCase()
+                                          : 'TV',
+                                      style: AppTypography.getTitle(
+                                        color: colorScheme.primary,
+                                      ),
+                                    );
+                                    if (primaryUrl == null || primaryUrl.isEmpty) {
+                                      return textFallback();
+                                    }
+                                    return CachedNetworkImage(
+                                      imageUrl: primaryUrl,
+                                      width: 38,
+                                      height: 38,
+                                      fit: BoxFit.contain,
+                                      placeholder: (_, _) => textFallback(),
+                                      errorWidget: (_, _, _) =>
+                                          (fallbackUrl != null &&
+                                                  fallbackUrl.isNotEmpty)
+                                              ? CachedNetworkImage(
+                                                  imageUrl: fallbackUrl,
+                                                  width: 38,
+                                                  height: 38,
+                                                  fit: BoxFit.contain,
+                                                  placeholder: (_, _) =>
+                                                      textFallback(),
+                                                  errorWidget: (_, _, _) => Icon(
+                                                    Icons.tv,
+                                                    color:
+                                                        colorScheme.onSurface,
+                                                  ),
+                                                )
+                                              : Icon(
+                                                  Icons.tv,
+                                                  color: colorScheme.onSurface,
+                                                ),
+                                    );
+                                  }),
                                 ),
                               ),
                               AppSpacing.widthMD,

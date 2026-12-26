@@ -1,4 +1,5 @@
 // main.dart
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui';
 import 'package:flutter/material.dart';
@@ -14,6 +15,7 @@ import 'core/media/player/playback_lifecycle_guard.dart';
 import 'core/network/app_http_overrides.dart';
 import 'core/theme/app_theme.dart';
 import 'core/routes/app_pages.dart';
+import 'core/services/clean_logo_service.dart';
 import 'core/services/screen_awake_service.dart';
 import 'data/models/settings_model.dart';
 import 'data/models/cache_info.dart';
@@ -32,6 +34,7 @@ void main() async {
   MediaKit.ensureInitialized();
   await PlaybackLifecycleGuard.cleanupOrphanedPlayers();
   await PlatformHelper.initialize();
+  unawaited(CleanLogoService.ensureLoaded());
   await Hive.initFlutter();
   Hive.registerAdapter(ProviderModelAdapter());
   Hive.registerAdapter(ProfileModelAdapter());

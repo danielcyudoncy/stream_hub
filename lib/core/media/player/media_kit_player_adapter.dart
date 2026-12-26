@@ -10,6 +10,7 @@ import 'package:stream_hub/core/media/enums/playback_speed.dart';
 import 'package:stream_hub/core/media/enums/player_quality.dart';
 import 'package:stream_hub/core/media/enums/aspect_ratio_mode.dart';
 import 'package:stream_hub/core/media/player/buffer_info.dart';
+import 'package:stream_hub/core/media/player/player_settings.dart';
 import 'package:stream_hub/core/media/player/playable_media_session.dart';
 import 'package:stream_hub/core/media/player/playback_lifecycle_guard.dart';
 import 'package:stream_hub/core/media/player/player_adapter.dart';
@@ -54,6 +55,8 @@ class MediaKitPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
 
   int _videoWidth = 0;
   int _videoHeight = 0;
+  final ValueNotifier<double> _subtitleFontSizeNotifier =
+      ValueNotifier<double>(PlayerSettings.defaultSubtitleFontSize);
 
   final bool _hardwareDecode;
 
@@ -94,23 +97,38 @@ class MediaKitPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
     return ValueListenableBuilder<AspectRatioMode>(
       valueListenable: _aspectRatioNotifier,
       builder: (context, aspectMode, child) {
-        return Video(
-          controller: controller,
-          fit: aspectMode.toBoxFit(),
-          controls: NoVideoControls,
-          subtitleViewConfiguration: const SubtitleViewConfiguration(
-            style: TextStyle(
-              height: 1.4,
-              fontSize: 22.0,
-              letterSpacing: 0.0,
-              wordSpacing: 0.0,
-              color: Color(0xffffffff),
-              fontWeight: FontWeight.w600,
-              backgroundColor: Color(0x99000000),
-            ),
-            textAlign: TextAlign.center,
-            padding: EdgeInsets.symmetric(horizontal: 24.0, vertical: 16.0),
-          ),
+        return ValueListenableBuilder<double>(
+          valueListenable: _subtitleFontSizeNotifier,
+          builder: (context, fontSize, _) {
+            return Video(
+              controller: controller,
+              fit: aspectMode.toBoxFit(),
+              controls: NoVideoControls,
+              subtitleViewConfiguration: SubtitleViewConfiguration(
+                style: TextStyle(
+                  height: 1.35,
+                  fontSize: fontSize,
+                  letterSpacing: 0.0,
+                  wordSpacing: 0.0,
+                  color: const Color(0xffffffff),
+                  fontWeight: FontWeight.w600,
+                  backgroundColor: const Color(0xC0000000),
+                  shadows: const [
+                    Shadow(
+                      offset: Offset(0, 1.5),
+                      blurRadius: 4.0,
+                      color: Color(0xDD000000),
+                    ),
+                  ],
+                ),
+                textAlign: TextAlign.center,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24.0,
+                  vertical: 16.0,
+                ),
+              ),
+            );
+          },
         );
       },
     );
@@ -343,8 +361,17 @@ class MediaKitPlayerAdapter implements PlayerAdapter, PipFloatingCapable {
   }
 
   @override
+  Future<void> setSubtitleFontSize(double fontSize) async {
+    _subtitleFontSizeNotifier.value = fontSize.clamp(
+      PlayerSettings.minSubtitleFontSize,
+      PlayerSettings.maxSubtitleFontSize,
+    );
+  }
+
+  @override
   Future<void> dispose() async {
     _disposed = true;
+    _subtitleFontSizeNotifier.dispose();
     final registeredHandle = _registeredNativeHandle;
     _registeredNativeHandle = null;
     if (registeredHandle != null) {

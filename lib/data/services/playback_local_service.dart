@@ -112,6 +112,7 @@ class PlayerSettingsModelAdapter extends TypeAdapter<PlayerSettingsModel> {
     final preferredPlayer = reader.availableBytes > 0 ? reader.readString() : 'auto';
     final autoplayNextEpisode = reader.availableBytes > 0 ? reader.readBool() : true;
     final autoSkipIntro = reader.availableBytes > 0 ? reader.readBool() : false;
+    final subtitleFontSize = reader.availableBytes > 0 ? reader.readDouble() : 28.0;
 
     return PlayerSettingsModel(
       id: id,
@@ -135,6 +136,7 @@ class PlayerSettingsModelAdapter extends TypeAdapter<PlayerSettingsModel> {
       preferredPlayer: preferredPlayer,
       autoplayNextEpisode: autoplayNextEpisode,
       autoSkipIntro: autoSkipIntro,
+      subtitleFontSize: subtitleFontSize,
     );
   }
 
@@ -161,6 +163,7 @@ class PlayerSettingsModelAdapter extends TypeAdapter<PlayerSettingsModel> {
     writer.writeString(obj.preferredPlayer);
     writer.writeBool(obj.autoplayNextEpisode);
     writer.writeBool(obj.autoSkipIntro);
+    writer.writeDouble(obj.subtitleFontSize);
   }
 }
 

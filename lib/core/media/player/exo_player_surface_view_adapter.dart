@@ -619,6 +619,9 @@ class ExoPlayerSurfaceViewAdapter implements PlayerAdapter, StructuredErrorRepor
   }
 
   @override
+  Future<void> setSubtitleFontSize(double fontSize) async {}
+
+  @override
   Stream<PlaybackState> get stateStream => _stateController.stream;
 
   @override

@@ -72,6 +72,9 @@ class PlayerSettingsModel extends HiveObject {
   @HiveField(20)
   bool autoSkipIntro;
 
+  @HiveField(21)
+  double subtitleFontSize;
+
   PlayerSettingsModel({
     required this.id,
     this.defaultQuality = 'auto',
@@ -93,6 +96,7 @@ class PlayerSettingsModel extends HiveObject {
     this.preferredPlayer = 'auto',
     this.autoplayNextEpisode = true,
     this.autoSkipIntro = false,
+    this.subtitleFontSize = PlayerSettings.defaultSubtitleFontSize,
     required this.updatedAt,
   });
 
@@ -101,6 +105,10 @@ class PlayerSettingsModel extends HiveObject {
       defaultQuality: _parseQuality(defaultQuality),
       preferredAudioLanguage: preferredAudioLanguage,
       preferredSubtitleLanguage: preferredSubtitleLanguage,
+      subtitleFontSize: subtitleFontSize.clamp(
+        PlayerSettings.minSubtitleFontSize,
+        PlayerSettings.maxSubtitleFontSize,
+      ),
       hardwareDecode: hardwareDecode,
       bufferSizeSeconds: bufferSizeSeconds,
       autoResume: autoResume,
@@ -145,6 +153,7 @@ class PlayerSettingsModel extends HiveObject {
       preferredPlayer: settings.preferredPlayer.name,
       autoplayNextEpisode: settings.autoplayNextEpisode,
       autoSkipIntro: settings.autoSkipIntro,
+      subtitleFontSize: settings.subtitleFontSize,
       updatedAt: DateTime.now(),
     );
   }

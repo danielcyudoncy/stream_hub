@@ -509,6 +509,9 @@ class _FakePlayerAdapter implements PlayerAdapter {
   }
 
   @override
+  Future<void> setSubtitleFontSize(double fontSize) async {}
+
+  @override
   Future<void> setSubtitleTrack(String trackId) async {
     lastSubtitleTrack = trackId;
   }

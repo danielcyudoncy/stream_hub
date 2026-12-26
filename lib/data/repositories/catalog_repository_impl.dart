@@ -108,39 +108,76 @@ class CatalogRepositoryImpl implements CatalogRepository {
         completedAt: DateTime.now(),
       );
     }
-    final result = await source.sync();
+    // Stream Stage 1 (Live TV + Categories) directly into the catalog as soon
+    // as the provider emits them so users don't wait for heavy VOD payloads.
+    var earlyChannelsIngested = false;
+    var earlyCategoriesIngested = false;
+    final earlySubs = <StreamSubscription<List<MediaItem>>>[
+      source.channelsStream.listen((channels) {
+        if (earlyChannelsIngested || channels.isEmpty) return;
+        earlyChannelsIngested = true;
+        _catalog.upsertAll(channels);
+        _notifyUpdate();
+        _logger.info(
+          'Early-ingested ${channels.length} live channels from source $sourceId',
+          tag: 'CatalogRepository',
+        );
+      }),
+      source.categoriesStream.listen((categories) {
+        if (earlyCategoriesIngested || categories.isEmpty) return;
+        earlyCategoriesIngested = true;
+        _catalog.upsertAll(categories);
+        _notifyUpdate();
+        _logger.info(
+          'Early-ingested ${categories.length} categories from source $sourceId',
+          tag: 'CatalogRepository',
+        );
+      }),
+    ];
+    final MediaSyncResult result;
+    try {
+      result = await source.sync();
+    } finally {
+      for (final sub in earlySubs) {
+        await sub.cancel();
+      }
+    }
     if (result.success) {
       final items = <MediaItem>[];
       final errors = <String>[];
-      try {
-        final channels = await source.getChannels();
-        items.addAll(channels);
-        _logger.info(
-          'Ingested ${channels.length} channels from source $sourceId',
-          tag: 'CatalogRepository',
-        );
-      } catch (e) {
-        errors.add('channels: $e');
-        _logger.warning(
-          'Failed to ingest channels from source $sourceId: $e',
-          tag: 'CatalogRepository',
-          error: e,
-        );
+      if (!earlyChannelsIngested) {
+        try {
+          final channels = await source.getChannels();
+          items.addAll(channels);
+          _logger.info(
+            'Ingested ${channels.length} channels from source $sourceId',
+            tag: 'CatalogRepository',
+          );
+        } catch (e) {
+          errors.add('channels: $e');
+          _logger.warning(
+            'Failed to ingest channels from source $sourceId: $e',
+            tag: 'CatalogRepository',
+            error: e,
+          );
+        }
       }
-      try {
-        final categories = await source.getCategories();
-        items.addAll(categories);
-        _logger.info(
-          'Ingested ${categories.length} categories from source $sourceId',
-          tag: 'CatalogRepository',
-        );
-      } catch (e) {
-        errors.add('categories: $e');
-        _logger.warning(
-          'Failed to ingest categories from source $sourceId: $e',
-          tag: 'CatalogRepository',
-          error: e,
-        );
+      if (!earlyCategoriesIngested) {
+        try {
+          final categories = await source.getCategories();
+          items.addAll(categories);
+          _logger.info(
+            'Ingested ${categories.length} categories from source $sourceId',
+            tag: 'CatalogRepository',
+          );
+        } catch (e) {
+          errors.add('categories: $e');
+          _logger.warning(
+            'Failed to ingest categories from source $sourceId: $e',
+            tag: 'CatalogRepository',
+            error: e,
+          );
+        }
       }
       try {
         final movies = await source.getMovies();

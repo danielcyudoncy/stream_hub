@@ -424,6 +424,11 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
                 ),
               if (selectedSeason != null)
                 Obx(() {
+                  final liveSeason = _controller.selectedSeason;
+                  if (liveSeason == null) {
+                    return const SliverToBoxAdapter(child: SizedBox.shrink());
+                  }
+                  final liveProg = _controller.seriesProgress.value;
                   final isPlaying = _controller.isInlinePlayerActive.value;
                   final activeEp = _controller.activeEpisode.value;
 
@@ -435,14 +440,14 @@ class _SeriesDetailsPageState extends State<SeriesDetailsPage> {
                       AppSpacing.md,
                     ),
                     sliver: SliverList.separated(
-                      itemCount: selectedSeason.episodes.length,
+                      itemCount: liveSeason.episodes.length,
                       separatorBuilder: (context, index) => AppSpacing.heightXS,
                       itemBuilder: (context, index) {
-                        final episode = selectedSeason.episodes[index];
+                        final episode = liveSeason.episodes[index];
                         final episodeNumber = _resolveEpisodeCode(episode);
                         final epProgress = _controller.episodeProgressMap[episode.id];
                         final isCompleted = _controller.completedEpisodeIds.contains(episode.id);
-                        final isNextUp = prog?.nextEpisodeToWatch?.id == episode.id;
+                        final isNextUp = liveProg?.nextEpisodeToWatch?.id == episode.id;
                         final isCurrentlyPlaying = isPlaying && activeEp?.id == episode.id;
 
                         return EpisodeCard(

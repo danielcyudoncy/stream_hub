@@ -1,8 +1,10 @@
 // modules/live_tv/widgets/live_tv_channel_card.dart
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../../core/helpers/platform_helper.dart';
+import '../../../core/services/clean_logo_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
@@ -177,28 +179,17 @@ class _LiveTvChannelCardState extends State<LiveTvChannelCard> {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (hasPoster)
+                    if (hasPoster ||
+                        CleanLogoService.findCleanLogoUrl(
+                              widget.channel.title,
+                              tvgId: tvgId,
+                            ) !=
+                            null)
                       Padding(
                         padding: const EdgeInsets.all(AppSpacing.sm),
-                        child: Image.network(
-                          posterUrl,
-                          fit: BoxFit.contain,
-                          alignment: Alignment.center,
-                          errorBuilder: (context, error, stackTrace) =>
-                              _buildFallbackLogo(colorScheme),
-                          loadingBuilder: (context, child, progress) {
-                            if (progress == null) return child;
-                            return Center(
-                              child: SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: colorScheme.primary,
-                                ),
-                              ),
-                            );
-                          },
+                        child: _buildChannelLogoImage(
+                          colorScheme: colorScheme,
+                          providerPoster: posterUrl,
                         ),
                       )
                     else
@@ -512,13 +503,15 @@ class _LiveTvChannelCardState extends State<LiveTvChannelCard> {
                 borderRadius: BorderRadius.circular(6.0),
               ),
               clipBehavior: Clip.antiAlias,
-              child: hasPoster
-                  ? Image.network(
-                      posterUrl,
-                      fit: BoxFit.contain,
-                      alignment: Alignment.center,
-                      errorBuilder: (context, error, stackTrace) =>
-                          _buildFallbackLogo(colorScheme),
+              child: (hasPoster ||
+                      CleanLogoService.findCleanLogoUrl(
+                            widget.channel.title,
+                            tvgId: widget.channel.metadata['tvgId']?.toString(),
+                          ) !=
+                          null)
+                  ? _buildChannelLogoImage(
+                      colorScheme: colorScheme,
+                      providerPoster: posterUrl,
                     )
                   : _buildFallbackLogo(colorScheme),
             ),
@@ -648,6 +641,42 @@ class _LiveTvChannelCardState extends State<LiveTvChannelCard> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildChannelLogoImage({
+    required ColorScheme colorScheme,
+    String? providerPoster,
+  }) {
+    final resolved = CleanLogoService.resolve(
+      widget.channel,
+      providerPoster: providerPoster,
+    );
+    final primaryUrl = resolved.primaryUrl;
+    final fallbackUrl = resolved.fallbackUrl;
+    if (primaryUrl == null || primaryUrl.isEmpty) {
+      return _buildFallbackLogo(colorScheme);
+    }
+
+    Widget fallbackWidget() {
+      if (fallbackUrl != null && fallbackUrl.isNotEmpty) {
+        return CachedNetworkImage(
+          imageUrl: fallbackUrl,
+          fit: BoxFit.contain,
+          alignment: Alignment.center,
+          placeholder: (context, url) => _buildFallbackLogo(colorScheme),
+          errorWidget: (context, url, error) => _buildFallbackLogo(colorScheme),
+        );
+      }
+      return _buildFallbackLogo(colorScheme);
+    }
+
+    return CachedNetworkImage(
+      imageUrl: primaryUrl,
+      fit: BoxFit.contain,
+      alignment: Alignment.center,
+      placeholder: (context, url) => _buildFallbackLogo(colorScheme),
+      errorWidget: (context, url, error) => fallbackWidget(),
     );
   }
 

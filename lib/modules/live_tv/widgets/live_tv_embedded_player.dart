@@ -1,7 +1,9 @@
 // modules/live_tv/widgets/live_tv_embedded_player.dart
 import 'dart:async';
 import 'dart:io';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:stream_hub/core/services/clean_logo_service.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../../core/media/enums/aspect_ratio_mode.dart';
@@ -1902,7 +1904,6 @@ class LiveTvEmbeddedPlayerState extends State<LiveTvEmbeddedPlayer> {
     }
 
     final posterUrl = featured.poster ?? featured.thumbnail;
-    final hasPoster = posterUrl != null && posterUrl.isNotEmpty;
     final formattedTitle = TitleFormatter.formatChannelTitle(featured.title);
     final categoryName = featured.genres.isNotEmpty
         ? featured.genres.first
@@ -1938,15 +1939,43 @@ class LiveTvEmbeddedPlayerState extends State<LiveTvEmbeddedPlayer> {
         fit: StackFit.expand,
         children: [
           // Background Image
-          if (hasPoster)
-            Image.network(
-              posterUrl,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) =>
+          Builder(builder: (context) {
+            final resolved = CleanLogoService.resolve(
+              featured,
+              providerPoster: posterUrl,
+            );
+            final primaryUrl = resolved.primaryUrl;
+            final fallbackUrl = resolved.fallbackUrl;
+            if (primaryUrl == null || primaryUrl.isEmpty) {
+              return const ChannelPlaceholder(iconSize: 48.0, fontSize: 13.0);
+            }
+            return CachedNetworkImage(
+              imageUrl: primaryUrl,
+              fit: resolved.isCleanOverride ? BoxFit.contain : BoxFit.cover,
+              placeholder: (context, url) =>
                   const ChannelPlaceholder(iconSize: 48.0, fontSize: 13.0),
-            )
-          else
-            const ChannelPlaceholder(iconSize: 48.0, fontSize: 13.0),
+              errorWidget: (context, url, error) =>
+                  (fallbackUrl != null && fallbackUrl.isNotEmpty)
+                      ? CachedNetworkImage(
+                          imageUrl: fallbackUrl,
+                          fit: BoxFit.cover,
+                          placeholder: (context, url) =>
+                              const ChannelPlaceholder(
+                                iconSize: 48.0,
+                                fontSize: 13.0,
+                              ),
+                          errorWidget: (context, url, error) =>
+                              const ChannelPlaceholder(
+                                iconSize: 48.0,
+                                fontSize: 13.0,
+                              ),
+                        )
+                      : const ChannelPlaceholder(
+                          iconSize: 48.0,
+                          fontSize: 13.0,
+                        ),
+            );
+          }),
 
           // Cinematic Vignette Gradient
           Container(
