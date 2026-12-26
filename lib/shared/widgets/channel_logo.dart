@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import '../../core/services/clean_logo_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_radius.dart';
 import '../../core/theme/app_spacing.dart';
@@ -29,12 +30,31 @@ class ChannelLogo extends StatelessWidget {
         channel.metadata['stream_icon'] ??
         channel.metadata['streamIcon'] ??
         channel.metadata['logo'];
-    final poster = ImageUrlFormatter.format(rawPoster, item: channel);
+    final providerPoster = ImageUrlFormatter.format(rawPoster, item: channel);
+    final resolved = CleanLogoService.resolve(
+      channel,
+      providerPoster: providerPoster,
+    );
+    final primaryUrl = resolved.primaryUrl;
+    final fallbackUrl = resolved.fallbackUrl;
 
     final placeholderWidget = ChannelPlaceholder(
       iconSize: size * 0.35,
       fontSize: (size * 0.16).clamp(8.0, 11.0),
     );
+
+    Widget buildImage(String url, Widget onError) {
+      return CachedNetworkImage(
+        imageUrl: url,
+        width: size,
+        height: size,
+        fit: resolved.isCleanOverride ? BoxFit.contain : BoxFit.cover,
+        memCacheWidth: (size * 2).toInt(),
+        memCacheHeight: (size * 2).toInt(),
+        placeholder: (context, url) => placeholderWidget,
+        errorWidget: (context, url, error) => onError,
+      );
+    }
 
     return Stack(
       children: [
@@ -44,16 +64,25 @@ class ChannelLogo extends StatelessWidget {
             width: size,
             height: size,
             color: colorScheme.surfaceContainerHighest,
-            child: (poster != null && poster.isNotEmpty)
-                ? CachedNetworkImage(
-                    imageUrl: poster,
-                    width: size,
-                    height: size,
-                    fit: BoxFit.cover,
-                    memCacheWidth: (size * 2).toInt(),
-                    memCacheHeight: (size * 2).toInt(),
-                    placeholder: (context, url) => placeholderWidget,
-                    errorWidget: (context, url, error) => placeholderWidget,
+            padding: resolved.isCleanOverride
+                ? EdgeInsets.all((size * 0.1).clamp(2.0, 6.0))
+                : EdgeInsets.zero,
+            child: (primaryUrl != null && primaryUrl.isNotEmpty)
+                ? buildImage(
+                    primaryUrl,
+                    (fallbackUrl != null && fallbackUrl.isNotEmpty)
+                        ? CachedNetworkImage(
+                            imageUrl: fallbackUrl,
+                            width: size,
+                            height: size,
+                            fit: BoxFit.cover,
+                            memCacheWidth: (size * 2).toInt(),
+                            memCacheHeight: (size * 2).toInt(),
+                            placeholder: (context, url) => placeholderWidget,
+                            errorWidget: (context, url, error) =>
+                                placeholderWidget,
+                          )
+                        : placeholderWidget,
                   )
                 : placeholderWidget,
           ),

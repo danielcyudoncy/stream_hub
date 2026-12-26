@@ -5,6 +5,8 @@ import 'package:stream_hub/core/routes/app_routes.dart';
 import 'package:stream_hub/core/theme/app_radius.dart';
 import 'package:stream_hub/core/theme/app_spacing.dart';
 import 'package:stream_hub/core/theme/app_typography.dart';
+import 'package:stream_hub/core/utils/responsive_helper.dart';
+import 'package:stream_hub/modules/player/widgets/subtitle_selector.dart';
 import 'package:stream_hub/shared/widgets/app_card.dart';
 import 'package:stream_hub/shared/widgets/app_scaffold.dart';
 import 'package:stream_hub/shared/widgets/section_header.dart';
@@ -623,6 +625,21 @@ class SettingsPage extends GetView<SettingsController> {
                     value: controller.autoSkipIntro.value,
                     onChanged: controller.toggleAutoSkipIntro,
                     secondary: const Icon(Icons.fast_forward_outlined),
+                  ),
+                ),
+              ),
+              Obx(
+                () => Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    AppSpacing.sm,
+                    AppSpacing.md,
+                    AppSpacing.md,
+                  ),
+                  child: SubtitleSizePicker(
+                    fontSize: controller.subtitleFontSize.value,
+                    onChanged: controller.changeSubtitleFontSize,
+                    showSlider: !ResponsiveHelper.isTV(context),
                   ),
                 ),
               ),

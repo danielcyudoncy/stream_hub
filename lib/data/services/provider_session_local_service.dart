@@ -54,6 +54,8 @@ class ProviderSessionLocalService {
   final LoggingService logger;
   Box<ProviderSessionCacheModel>? _box;
   Box? _metaBox;
+  final Map<String, ProviderSessionCacheModel> _memoryStore = {};
+  bool _useMemoryFallback = false;
   Future<void>? _initFuture;
   List<int>? _cachedKey;
 
@@ -62,21 +64,36 @@ class ProviderSessionLocalService {
 
   /// Opens the Hive box. Idempotent: safe to call from the binding, from the
   /// splash screen and from every persistence method.
+  ///
+  /// Falls back to an in-memory store if the Hive box cannot be opened (for
+  /// example, when another desktop instance holds the `.lock` file) so live
+  /// TV, movie, and series playback continue working instead of failing.
   Future<void> init() => _initFuture ??= _open();
 
   Future<void> _open() async {
-    if (!Hive.isBoxOpen(boxName)) {
-      if (!Hive.isAdapterRegistered(20)) {
-        Hive.registerAdapter(ProviderSessionCacheModelAdapter());
+    try {
+      if (!Hive.isBoxOpen(boxName)) {
+        if (!Hive.isAdapterRegistered(20)) {
+          Hive.registerAdapter(ProviderSessionCacheModelAdapter());
+        }
+        _box = await Hive.openBox<ProviderSessionCacheModel>(boxName);
+      } else {
+        _box = Hive.box<ProviderSessionCacheModel>(boxName);
       }
-      _box = await Hive.openBox<ProviderSessionCacheModel>(boxName);
-    } else {
-      _box = Hive.box<ProviderSessionCacheModel>(boxName);
+      _metaBox = Hive.isBoxOpen(_metaBoxName)
+          ? Hive.box(_metaBoxName)
+          : await Hive.openBox(_metaBoxName);
+      _useMemoryFallback = false;
+      logger.info('ProviderSessionLocalService initialized', tag: 'SessionCache');
+    } catch (e) {
+      _box = null;
+      _metaBox = null;
+      _useMemoryFallback = true;
+      logger.warning(
+        'ProviderSessionLocalService using in-memory fallback (Hive box unavailable): $e',
+        tag: 'SessionCache',
+      );
     }
-    _metaBox = Hive.isBoxOpen(_metaBoxName)
-        ? Hive.box(_metaBoxName)
-        : await Hive.openBox(_metaBoxName);
-    logger.info('ProviderSessionLocalService initialized', tag: 'SessionCache');
   }
 
   /// Returns a persistent per-install 32-byte key stored in [_metaBoxName]
@@ -109,26 +126,44 @@ class ProviderSessionLocalService {
 
   Future<void> save(ProviderSessionCacheModel model) async {
     await init();
-    await _box?.put(model.providerId, model);
+    if (_useMemoryFallback || _box == null) {
+      _memoryStore[model.providerId] = model;
+      return;
+    }
+    await _box!.put(model.providerId, model);
   }
 
   Future<ProviderSessionCacheModel?> get(String providerId) async {
     await init();
-    return _box?.get(providerId);
+    if (_useMemoryFallback || _box == null) {
+      return _memoryStore[providerId];
+    }
+    return _box!.get(providerId);
   }
 
   Future<List<ProviderSessionCacheModel>> getAll() async {
     await init();
-    return _box?.values.toList() ?? [];
+    if (_useMemoryFallback || _box == null) {
+      return _memoryStore.values.toList();
+    }
+    return _box!.values.toList();
   }
 
   Future<void> delete(String providerId) async {
     await init();
-    await _box?.delete(providerId);
+    if (_useMemoryFallback || _box == null) {
+      _memoryStore.remove(providerId);
+      return;
+    }
+    await _box!.delete(providerId);
   }
 
   Future<void> clear() async {
     await init();
-    await _box?.clear();
+    if (_useMemoryFallback || _box == null) {
+      _memoryStore.clear();
+      return;
+    }
+    await _box!.clear();
   }
 }

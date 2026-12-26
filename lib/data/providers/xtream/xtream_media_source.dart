@@ -52,7 +52,8 @@ class XtreamMediaSource implements MediaSource, AccountMetadataProvider {
   final int _maxRetries;
   final Duration _retryDelay;
   final LoggingService _logger;
-  final HttpClient _client = createDohAwareHttpClient(allowInsecureCerts: true);
+  final HttpClient _client = createDohAwareHttpClient(allowInsecureCerts: true)
+    ..autoUncompress = true;
 
   MediaSourceState _state = MediaSourceState.created;
 
@@ -520,10 +521,12 @@ class XtreamMediaSource implements MediaSource, AccountMetadataProvider {
   Future<String?> _getJson(Uri uri) async {
     final request = await _client.getUrl(uri).timeout(_kRequestTimeout);
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+    request.headers.set(HttpHeaders.acceptEncodingHeader, 'gzip');
     request.headers.set(HttpHeaders.userAgentHeader, 'IPTVSmartersPro/1.0 (Linux; Android 11)');
 
     final response = await request.close().timeout(_kRequestTimeout);
     if (response.statusCode != 200) {
+      await response.drain<void>();
       _logger.warning(
         'Xtream API returned ${response.statusCode} for '
         '${SensitiveDataRedactor.redactUrl(uri.toString())}',
@@ -609,8 +612,10 @@ class XtreamMediaSource implements MediaSource, AccountMetadataProvider {
       final stopwatch = Stopwatch()..start();
       final request = await _client.getUrl(uri).timeout(_kRequestTimeout);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      request.headers.set(HttpHeaders.acceptEncodingHeader, 'gzip');
       request.headers.set(HttpHeaders.userAgentHeader, 'IPTVSmartersPro/1.0 (Linux; Android 11)');
       final response = await request.close().timeout(_kRequestTimeout);
+      await response.drain<void>();
       stopwatch.stop();
 
       final isConnected = response.statusCode == 200;

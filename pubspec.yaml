@@ -133,6 +133,7 @@ flutter:
 
   assets:
     - assets/images/
+    - assets/data/tv_logos_index.json
 
 flutter_launcher_icons:
   image_path: "assets/images/app_icon_dark.png"

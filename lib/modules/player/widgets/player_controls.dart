@@ -267,10 +267,15 @@ class PlayerControls extends StatelessWidget {
       builder: (ctx) {
         return Obx(() {
           final selected = controller.selectedSubtitleTrackRx.value;
+          final fontSize = controller.subtitleFontSizeRx.value;
           return SafeArea(
             child: SubtitleSelector(
               tracks: tracks,
               selectedTrackId: selected,
+              subtitleFontSize: fontSize,
+              onSubtitleSizeChanged: (size) {
+                controller.setSubtitleFontSize(size);
+              },
               onSelected: (trackId) {
                 controller.setSubtitleTrack(trackId);
                 Navigator.of(ctx).pop();

@@ -4,9 +4,22 @@ import 'package:stream_hub/core/media/enums/aspect_ratio_mode.dart';
 import 'package:stream_hub/core/media/enums/playback_engine_preference.dart';
 
 class PlayerSettings {
+  static const double minSubtitleFontSize = 16.0;
+  static const double maxSubtitleFontSize = 52.0;
+  static const double defaultSubtitleFontSize = 28.0;
+  static const double defaultTvSubtitleFontSize = 34.0;
+
+  static const Map<String, double> subtitleSizePresets = {
+    'Small': 20.0,
+    'Medium': 28.0,
+    'Large': 36.0,
+    'XL': 44.0,
+  };
+
   final PlayerQuality defaultQuality;
   final String preferredAudioLanguage;
   final String preferredSubtitleLanguage;
+  final double subtitleFontSize;
   final bool hardwareDecode;
   final int bufferSizeSeconds;
   final bool autoResume;
@@ -28,6 +41,7 @@ class PlayerSettings {
     this.defaultQuality = PlayerQuality.auto,
     this.preferredAudioLanguage = 'en',
     this.preferredSubtitleLanguage = 'en',
+    this.subtitleFontSize = defaultSubtitleFontSize,
     this.hardwareDecode = true,
     this.bufferSizeSeconds = 30,
     this.autoResume = true,
@@ -50,6 +64,7 @@ class PlayerSettings {
     PlayerQuality? defaultQuality,
     String? preferredAudioLanguage,
     String? preferredSubtitleLanguage,
+    double? subtitleFontSize,
     bool? hardwareDecode,
     int? bufferSizeSeconds,
     bool? autoResume,
@@ -72,6 +87,7 @@ class PlayerSettings {
       preferredAudioLanguage: preferredAudioLanguage ?? this.preferredAudioLanguage,
       preferredSubtitleLanguage:
           preferredSubtitleLanguage ?? this.preferredSubtitleLanguage,
+      subtitleFontSize: subtitleFontSize ?? this.subtitleFontSize,
       hardwareDecode: hardwareDecode ?? this.hardwareDecode,
       bufferSizeSeconds: bufferSizeSeconds ?? this.bufferSizeSeconds,
       autoResume: autoResume ?? this.autoResume,

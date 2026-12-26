@@ -53,9 +53,34 @@ class ProviderSyncService extends GetxService {
        _catalogRepo = catalogRepo,
        _logger = logger;
 
+  /// Default minimum interval before automatic startup re-sync downloads a
+  /// provider catalog again. Manual/explicit syncs bypass this TTL.
+  static const Duration defaultMinSyncInterval = Duration(hours: 6);
+
+  Future<bool> _isFresh(ProviderModel provider, Duration minInterval) async {
+    final lastSync = provider.lastSync;
+    if (lastSync == null || provider.status != ProviderStatus.active) {
+      return false;
+    }
+    if (DateTime.now().difference(lastSync) >= minInterval) {
+      return false;
+    }
+    // Never skip sync if the in-memory catalog does not actually hold items
+    // for this provider (e.g. cold start or hot restart).
+    try {
+      final all = await _catalogRepo.getAllItems();
+      return all.any((item) => item.providerId == provider.id);
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Syncs every enabled provider. Providers are synced sequentially so
   /// concurrent servers are never hammered at once.
-  Future<List<ProviderSyncResult>> syncAll() async {
+  Future<List<ProviderSyncResult>> syncAll({
+    bool force = false,
+    Duration minSyncInterval = defaultMinSyncInterval,
+  }) async {
     final List<ProviderModel> providers;
     try {
       providers = await _repository.getAllProviders();
@@ -77,6 +102,16 @@ class ProviderSyncService extends GetxService {
       final results = <ProviderSyncResult>[];
       for (var i = 0; i < enabledProviders.length; i++) {
         final provider = enabledProviders[i];
+        if (!force && await _isFresh(provider, minSyncInterval)) {
+          _logger.info(
+            'Skipping sync for fresh provider "${provider.name}" '
+            '(last synced ${provider.lastSync})',
+            tag: 'ProviderSyncService',
+          );
+          results.add(ProviderSyncResult(provider: provider, success: true));
+          syncProgress.value = (i + 1) / enabledProviders.length;
+          continue;
+        }
         activeProviderName.value = provider.name;
         currentSyncMessage.value =
             'Syncing playlist ${i + 1} of ${enabledProviders.length}: "${provider.name}"...';
@@ -95,7 +130,10 @@ class ProviderSyncService extends GetxService {
   /// Syncs the primary (first) enabled provider so the user can immediately
   /// enter a populated Home screen, and queues all remaining providers to
   /// sync in the background with the progress indicator.
-  Future<ProviderSyncResult?> syncPrimaryProviderAndQueueRemainder() async {
+  Future<ProviderSyncResult?> syncPrimaryProviderAndQueueRemainder({
+    bool force = false,
+    Duration minSyncInterval = defaultMinSyncInterval,
+  }) async {
     final List<ProviderModel> providers;
     try {
       providers = await _repository.getAllProviders();
@@ -112,20 +150,31 @@ class ProviderSyncService extends GetxService {
     if (enabledProviders.isEmpty) return null;
 
     final primary = enabledProviders.first;
-    isSyncing.value = true;
-    activeProviderName.value = primary.name;
-    currentSyncMessage.value = 'Syncing "${primary.name}" for initial view...';
-    syncProgress.value = 1 / enabledProviders.length;
-
-    final result = await syncProvider(primary);
+    final ProviderSyncResult result;
+    if (!force && await _isFresh(primary, minSyncInterval)) {
+      _logger.info(
+        'Skipping primary sync for fresh provider "${primary.name}" '
+        '(last synced ${primary.lastSync})',
+        tag: 'ProviderSyncService',
+      );
+      result = ProviderSyncResult(provider: primary, success: true);
+    } else {
+      isSyncing.value = true;
+      activeProviderName.value = primary.name;
+      currentSyncMessage.value = 'Syncing "${primary.name}" for initial view...';
+      syncProgress.value = 1 / enabledProviders.length;
+      result = await syncProvider(primary);
+    }
 
     if (enabledProviders.length > 1) {
       // Run remaining providers in background without blocking
       _syncRemainingProviders(
         enabledProviders.sublist(1),
         totalCount: enabledProviders.length,
+        force: force,
+        minSyncInterval: minSyncInterval,
       );
-    } else {
+    } else if (isSyncing.value) {
       _scheduleSyncReset();
     }
 
@@ -135,10 +184,20 @@ class ProviderSyncService extends GetxService {
   Future<void> _syncRemainingProviders(
     List<ProviderModel> remaining, {
     required int totalCount,
+    bool force = false,
+    Duration minSyncInterval = defaultMinSyncInterval,
   }) async {
     try {
       for (var i = 0; i < remaining.length; i++) {
         final provider = remaining[i];
+        if (!force && await _isFresh(provider, minSyncInterval)) {
+          _logger.info(
+            'Skipping background sync for fresh provider "${provider.name}" '
+            '(last synced ${provider.lastSync})',
+            tag: 'ProviderSyncService',
+          );
+          continue;
+        }
         final currentNumber = i + 2; // e.g. 2 of 3
         activeProviderName.value = provider.name;
         currentSyncMessage.value =

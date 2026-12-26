@@ -271,21 +271,46 @@ class PlayerController extends GetxController {
     }
   }
 
+  final RxDouble subtitleFontSizeRx = PlayerSettings.defaultSubtitleFontSize.obs;
+
   /// Applies the persisted player settings (preferred engine, hardware
-  /// decode, ...) to the engine before the first session is started so the
-  /// backend selection honors the user's preference.
+  /// decode, subtitle font size, ...) to the engine before the first session
+  /// is started so the backend selection honors the user's preference.
   Future<void> _loadPersistedSettings() async {
     final repository = playbackRepository;
     if (repository == null) return;
     try {
       final loaded = await repository.getSettings();
       playbackController.engine.applySettings(loaded);
+      subtitleFontSizeRx.value = loaded.subtitleFontSize;
+      await playbackController.engine.adapter.setSubtitleFontSize(
+        loaded.subtitleFontSize,
+      );
     } catch (e) {
       playbackController.engine.logger.warning(
         'Failed to load persisted player settings',
         tag: 'PlayerController',
         error: e,
       );
+    }
+  }
+
+  Future<void> setSubtitleFontSize(double fontSize) async {
+    final clamped = fontSize.clamp(
+      PlayerSettings.minSubtitleFontSize,
+      PlayerSettings.maxSubtitleFontSize,
+    );
+    subtitleFontSizeRx.value = clamped;
+    await playbackController.engine.adapter.setSubtitleFontSize(clamped);
+    final updated = playbackController.engine.settings.copyWith(
+      subtitleFontSize: clamped,
+    );
+    playbackController.engine.applySettings(updated);
+    final repository = playbackRepository;
+    if (repository != null) {
+      try {
+        await repository.updateSettings(updated);
+      } catch (_) {}
     }
   }
 
@@ -528,11 +553,6 @@ class PlayerController extends GetxController {
       await playbackController.engine.initialize();
     }
     if (isClosed) return;
-    // Skip overwriting episode/movie lists with live TV channels when playing VOD.
-    final playingItem = currentItem ?? _pendingItem;
-    if (playingItem != null && playingItem.mediaType != MediaType.channel) {
-      return;
-    }
     Duration? effectiveResume = resumePosition;
     if (effectiveResume == null &&
         mediaItem.mediaType != MediaType.channel &&

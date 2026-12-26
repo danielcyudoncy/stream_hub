@@ -52,6 +52,7 @@ class SettingsController extends GetxController {
   final RxInt bufferSizeSeconds = 30.obs;
   final RxBool autoplayNextEpisode = true.obs;
   final RxBool autoSkipIntro = false.obs;
+  final RxDouble subtitleFontSize = PlayerSettings.defaultSubtitleFontSize.obs;
   final RxBool isLoading = false.obs;
   final RxString errorMessage = ''.obs;
   final RxBool isDeveloperModeUnlocked = false.obs;
@@ -126,6 +127,9 @@ class SettingsController extends GetxController {
           _playerSettings?.autoplayNextEpisode ?? true;
       autoSkipIntro.value =
           _playerSettings?.autoSkipIntro ?? false;
+      subtitleFontSize.value =
+          _playerSettings?.subtitleFontSize ??
+              PlayerSettings.defaultSubtitleFontSize;
     } catch (e) {
       _logger.warning(
         'Failed to load player settings',
@@ -154,6 +158,22 @@ class SettingsController extends GetxController {
       autoplayNextEpisode.value = value;
       final base = _playerSettings ?? const PlayerSettings();
       final updated = base.copyWith(autoplayNextEpisode: value);
+      await repository.updateSettings(updated);
+      _playerSettings = updated;
+    } catch (_) {}
+  }
+
+  Future<void> changeSubtitleFontSize(double size) async {
+    final repository = _playbackRepository;
+    if (repository == null) return;
+    final clamped = size.clamp(
+      PlayerSettings.minSubtitleFontSize,
+      PlayerSettings.maxSubtitleFontSize,
+    );
+    try {
+      subtitleFontSize.value = clamped;
+      final base = _playerSettings ?? const PlayerSettings();
+      final updated = base.copyWith(subtitleFontSize: clamped);
       await repository.updateSettings(updated);
       _playerSettings = updated;
     } catch (_) {}

@@ -69,6 +69,7 @@ abstract class PlayerAdapter {
 
   Future<void> setAudioTrack(String trackId);
   Future<void> setSubtitleTrack(String trackId);
+  Future<void> setSubtitleFontSize(double fontSize) async {}
   Future<void> setSpeed(PlaybackSpeed speed);
   Future<void> setAspectRatio(AspectRatioMode mode);
   Future<void> setQuality(PlayerQuality quality);

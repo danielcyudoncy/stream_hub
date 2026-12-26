@@ -330,6 +330,9 @@ class IjkPlayerAdapter
   Future<void> setAudioTrack(String trackId) async {}
 
   @override
+  Future<void> setSubtitleFontSize(double fontSize) async {}
+
+  @override
   Future<void> setSubtitleTrack(String trackId) async {}
 
   bool _inPip = false;
