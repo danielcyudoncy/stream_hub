@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stream_hub/core/services/app_update_service.dart';
 import 'package:stream_hub/data/models/app_update_info.dart';
@@ -15,7 +17,7 @@ void main() {
           'Fixed Live TV crash on Mali devices',
         ],
         'force_update': true,
-        'file_size': 42100000,
+        'file_size': 61148909,
         'sha256': 'abcdef1234567890',
       };
 
@@ -28,8 +30,33 @@ void main() {
       expect(info.releaseNotes.length, 2);
       expect(info.releaseNotes.first, 'Performance improvements');
       expect(info.forceUpdate, isTrue);
-      expect(info.fileSize, 42100000);
+      expect(info.fileSize, 61148909);
+      expect(info.formattedFileSize, '58.3 MB');
       expect(info.sha256, 'abcdef1234567890');
+    });
+
+    test('formattedFileSize returns empty string when size is missing or zero', () {
+      const noSize = AppUpdateInfo(
+        latestVersion: '1.0.0',
+        buildNumber: 1,
+        apkUrl: 'https://example.com/app.apk',
+      );
+      const zeroSize = AppUpdateInfo(
+        latestVersion: '1.0.0',
+        buildNumber: 1,
+        apkUrl: 'https://example.com/app.apk',
+        fileSize: 0,
+      );
+      const kbSize = AppUpdateInfo(
+        latestVersion: '1.0.0',
+        buildNumber: 1,
+        apkUrl: 'https://example.com/app.apk',
+        fileSize: 512000,
+      );
+
+      expect(noSize.formattedFileSize, isEmpty);
+      expect(zeroSize.formattedFileSize, isEmpty);
+      expect(kbSize.formattedFileSize, '500 KB');
     });
 
     test('parses multiline release notes string into bullet list', () {
@@ -97,7 +124,6 @@ void main() {
 
     test('checkForUpdate safely skips Remote Config when Firebase is not initialized', () async {
       final service = AppUpdateService();
-      // Even if Firebase.apps is empty in unit tests, checkForUpdate should not throw an exception
       final result = await service.checkForUpdate(
         customManifestUrl: 'http://127.0.0.1:9999/non_existent.json',
         silent: true,
@@ -105,6 +131,64 @@ void main() {
 
       expect(result, isNull);
       expect(service.status.value, AppUpdateStatus.error);
+    });
+
+    test('HTTP 404 manifest is treated as error instead of upToDate', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      server.listen((request) {
+        request.response.statusCode = HttpStatus.notFound;
+        request.response.write('Not Found');
+        request.response.close();
+      });
+
+      final service = AppUpdateService();
+      final result = await service.checkForUpdate(
+        customManifestUrl: 'http://127.0.0.1:${server.port}/version.json',
+        silent: true,
+        forceHttp: true,
+      );
+
+      expect(result, isNull);
+      expect(service.status.value, AppUpdateStatus.error);
+      expect(service.errorMessage.value, contains('HTTP 404'));
+    });
+
+    test('HTTP manifest returns update when remote build is newer', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      server.listen((request) {
+        request.response.statusCode = HttpStatus.ok;
+        request.response.headers.contentType = ContentType.json;
+        request.response.write('''
+{
+  "latest_version": "9.9.9",
+  "build_number": 999,
+  "min_supported_build": 999,
+  "apk_url": "https://stream-hub-fecfa.web.app/releases/stream_hub.apk",
+  "file_size": 61148909,
+  "force_update": true,
+  "release_notes": ["Instant update test"]
+}
+''');
+        request.response.close();
+      });
+
+      final service = AppUpdateService();
+      final result = await service.checkForUpdate(
+        customManifestUrl: 'http://127.0.0.1:${server.port}/version.json',
+        silent: true,
+        forceHttp: true,
+      );
+
+      expect(result, isNotNull);
+      expect(result!.latestVersion, '9.9.9');
+      expect(result.buildNumber, 999);
+      expect(result.forceUpdate, isTrue);
+      expect(result.formattedFileSize, '58.3 MB');
+      expect(service.status.value, AppUpdateStatus.updateAvailable);
     });
 
     test('openInBrowser handles invalid URL gracefully', () async {

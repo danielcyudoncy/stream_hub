@@ -53,6 +53,16 @@ class AppUpdateInfo {
     return 0;
   }
 
+  /// Human-readable file size string (e.g. "58.3 MB"), or empty if unknown.
+  String get formattedFileSize {
+    final bytes = fileSize;
+    if (bytes == null || bytes <= 0) return '';
+    final mb = bytes / (1024 * 1024);
+    if (mb >= 1) return '${mb.toStringAsFixed(1)} MB';
+    final kb = bytes / 1024;
+    return '${kb.toStringAsFixed(0)} KB';
+  }
+
   Map<String, dynamic> toJson() => {
     'latest_version': latestVersion,
     'build_number': buildNumber,

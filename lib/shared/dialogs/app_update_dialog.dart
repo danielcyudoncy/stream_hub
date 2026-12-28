@@ -208,20 +208,22 @@ class _AppUpdateDialogState extends State<AppUpdateDialog>
                       color: colorScheme.primary,
                     ).copyWith(fontWeight: FontWeight.w600),
                   ),
-                  Container(
-                    width: 4,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: colorScheme.onSurface.withValues(alpha: 0.3),
-                      shape: BoxShape.circle,
+                  if (updateInfo.formattedFileSize.isNotEmpty) ...[
+                    Container(
+                      width: 4,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: colorScheme.onSurface.withValues(alpha: 0.3),
+                        shape: BoxShape.circle,
+                      ),
                     ),
-                  ),
-                  Text(
-                    '~25.9 MB',
-                    style: AppTypography.getCaption(
-                      color: colorScheme.onSurface.withValues(alpha: 0.7),
-                    ).copyWith(fontWeight: FontWeight.w600),
-                  ),
+                    Text(
+                      updateInfo.formattedFileSize,
+                      style: AppTypography.getCaption(
+                        color: colorScheme.onSurface.withValues(alpha: 0.7),
+                      ).copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ],
                 ],
               ),
             ],
@@ -339,12 +341,13 @@ class _AppUpdateDialogState extends State<AppUpdateDialog>
                   ).copyWith(fontWeight: FontWeight.w500),
                 ),
               ),
-              Text(
-                'Total: ~25.9 MB',
-                style: AppTypography.getCaption(
-                  color: colorScheme.onSurface.withValues(alpha: 0.6),
+              if (updateInfo.formattedFileSize.isNotEmpty)
+                Text(
+                  'Total: ${updateInfo.formattedFileSize}',
+                  style: AppTypography.getCaption(
+                    color: colorScheme.onSurface.withValues(alpha: 0.6),
+                  ),
                 ),
-              ),
             ],
           ),
         ],
@@ -455,9 +458,11 @@ class _AppUpdateDialogState extends State<AppUpdateDialog>
       children: [
         if (!updateInfo.forceUpdate && !isInstalling) ...[
           TvFocusable(
-            onTap: () {
+            onTap: () async {
               if (isDownloading) {
                 service.cancelDownload();
+              } else {
+                await service.dismissOptionalUpdate(updateInfo.buildNumber);
               }
               Get.back();
             },
@@ -537,7 +542,9 @@ class _AppUpdateDialogState extends State<AppUpdateDialog>
                       ? '${(service.downloadProgress.value * 100).toInt()}% Downloading...'
                       : (hasDownloadedApk && (isDownloaded || isInstalling || service.status.value == AppUpdateStatus.error)
                             ? 'Retry Install'
-                            : 'Install In-App (~25.9 MB)'),
+                            : (updateInfo.formattedFileSize.isNotEmpty
+                                  ? 'Install In-App (${updateInfo.formattedFileSize})'
+                                  : 'Install In-App')),
                   style: AppTypography.getBody(color: Colors.white).copyWith(fontWeight: FontWeight.bold),
                 ),
               ],

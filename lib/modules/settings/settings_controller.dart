@@ -15,7 +15,6 @@ import 'package:stream_hub/data/repositories/subscription_repository.dart';
 import 'package:stream_hub/data/services/settings_service.dart';
 import 'package:stream_hub/data/services/profile_service.dart';
 import 'package:stream_hub/data/services/cache_service.dart';
-import 'package:stream_hub/shared/dialogs/app_update_dialog.dart';
 import 'package:stream_hub/shared/dialogs/owner_pin_dialog.dart';
 
 class SettingsController extends GetxController {
@@ -490,9 +489,12 @@ class SettingsController extends GetxController {
   Future<void> checkForUpdates({bool showFeedback = true}) async {
     final service = _appUpdateService;
     if (service == null) return;
-    final info = await service.checkForUpdate(silent: !showFeedback);
+    final info = await service.checkForUpdate(
+      silent: !showFeedback,
+      forceRefresh: true,
+    );
     if (info != null) {
-      await AppUpdateDialog.show(updateInfo: info);
+      await service.presentUpdateIfNeeded(info, ignoreDismissed: true);
     } else if (showFeedback && service.status.value == AppUpdateStatus.upToDate) {
       Get.snackbar(
         'Up to Date',

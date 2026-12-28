@@ -41,6 +41,20 @@
       },
       "description": "When true, blocks the user from dismissing the update dialog until they update.",
       "valueType": "BOOLEAN"
+    },
+    "apk_file_size": {
+      "defaultValue": {
+        "value": "61148909"
+      },
+      "description": "Exact byte size of the release APK for dynamic UI display and download progress.",
+      "valueType": "NUMBER"
+    },
+    "apk_sha256": {
+      "defaultValue": {
+        "value": "ea422ce53359c505fbf01cfad42934f6a5ef1d37667e3f35922e96c80093cc9d"
+      },
+      "description": "SHA-256 hex digest of the release APK verified before installation.",
+      "valueType": "STRING"
     }
   }
 }

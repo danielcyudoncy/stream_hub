@@ -1,6 +1,7 @@
 import * as crypto from "node:crypto";
 import * as admin from "firebase-admin";
 import {onRequest} from "firebase-functions/v2/https";
+import {onConfigUpdated} from "firebase-functions/v2/remoteConfig";
 import {defineSecret} from "firebase-functions/params";
 import * as logger from "firebase-functions/logger";
 
@@ -806,5 +807,152 @@ export const getPaystackManageLink = onRequest(
       return;
     }
     res.status(200).json({link: payload.data?.link ?? null});
+  }
+);
+
+const APP_UPDATES_TOPIC = "app_updates";
+const APP_UPDATE_BROADCAST_DOC = "system_state/app_update_broadcast";
+
+function readTemplateString(
+  parameters: Record<string, {defaultValue?: {value?: string}}>,
+  key: string
+): string {
+  const val = parameters[key]?.defaultValue?.value;
+  return typeof val === "string" ? val.trim() : "";
+}
+
+function readTemplateInt(
+  parameters: Record<string, {defaultValue?: {value?: string}}>,
+  key: string
+): number {
+  const parsed = Number.parseInt(readTemplateString(parameters, key), 10);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function readTemplateBool(
+  parameters: Record<string, {defaultValue?: {value?: string}}>,
+  key: string
+): boolean {
+  const val = readTemplateString(parameters, key).toLowerCase();
+  return val === "true" || val === "1";
+}
+
+/**
+ * Broadcasts an instant FCM push notification to the `app_updates` topic
+ * whenever a newer `latest_version_code` is published in Firebase Remote Config.
+ *
+ * Uses `system_state/app_update_broadcast` to deduplicate so editing unrelated
+ * Remote Config parameters or release-note wording never spams users.
+ */
+export const onAppUpdateConfigPublished = onConfigUpdated(
+  {region: "us-central1"},
+  async (event) => {
+    const versionNumber = event.data?.versionNumber;
+    const template = await admin.remoteConfig().getTemplate();
+    const params = template.parameters as Record<
+      string,
+      {defaultValue?: {value?: string}}
+    >;
+
+    const latestBuild = readTemplateInt(params, "latest_version_code");
+    const latestVersion = readTemplateString(params, "latest_version_name");
+    const forceUpdate = readTemplateBool(params, "force_update");
+    const apkUrl = readTemplateString(params, "apk_download_url");
+    const releaseNotes = readTemplateString(params, "release_notes");
+
+    if (latestBuild <= 0 || !apkUrl) {
+      logger.info(
+        `Skipping app_updates broadcast (rcVersion=${versionNumber}): missing latest_version_code or apk_download_url`
+      );
+      return;
+    }
+
+    const stateRef = db.doc(APP_UPDATE_BROADCAST_DOC);
+    const claim = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(stateRef);
+      const lastNotifiedBuild = Number(snap.data()?.lastNotifiedBuild ?? 0);
+      if (latestBuild <= lastNotifiedBuild) {
+        return {shouldBroadcast: false, previousBuild: lastNotifiedBuild};
+      }
+      tx.set(
+        stateRef,
+        {
+          lastNotifiedBuild: latestBuild,
+          lastNotifiedVersion: latestVersion || String(latestBuild),
+          forceUpdate,
+          remoteConfigVersion: versionNumber ?? null,
+          notifiedAt: new Date().toISOString(),
+        },
+        {merge: true}
+      );
+      return {shouldBroadcast: true, previousBuild: lastNotifiedBuild};
+    });
+
+    if (!claim.shouldBroadcast) {
+      logger.info(
+        `Skipping duplicate app_updates broadcast for build ${latestBuild} (rcVersion=${versionNumber})`
+      );
+      return;
+    }
+
+    const versionLabel = latestVersion
+      ? `v${latestVersion} (Build ${latestBuild})`
+      : `Build ${latestBuild}`;
+    const firstNote = releaseNotes
+      .split("\n")
+      .map((line) => line.replace(/^[\s*\-•]+/, "").trim())
+      .find((line) => line.length > 0);
+    const body = firstNote
+      ? `${versionLabel} is ready — ${firstNote}`
+      : `${versionLabel} is ready to install. Tap to update now.`;
+
+    try {
+      const messageId = await admin.messaging().send({
+        topic: APP_UPDATES_TOPIC,
+        notification: {
+          title: forceUpdate
+            ? `Required Update Available (${versionLabel})`
+            : `StreamHub Pro Update Available`,
+          body,
+        },
+        data: {
+          type: "app_update",
+          latest_version_code: String(latestBuild),
+          latest_version_name: latestVersion,
+          force_update: String(forceUpdate),
+          apk_download_url: apkUrl,
+        },
+        android: {
+          priority: "high",
+          notification: {
+            channelId: APP_UPDATES_TOPIC,
+            priority: "high",
+            defaultSound: true,
+          },
+        },
+        apns: {
+          payload: {
+            aps: {
+              sound: "default",
+            },
+          },
+        },
+      });
+
+      logger.info(
+        `Broadcasted app_updates FCM notification for ${versionLabel} (messageId=${messageId})`
+      );
+    } catch (err) {
+      // Roll back the claimed build so the next trigger/retry can still send.
+      await stateRef.set(
+        {
+          lastNotifiedBuild: claim.previousBuild,
+          lastError: err instanceof Error ? err.message : String(err),
+          lastErrorAt: new Date().toISOString(),
+        },
+        {merge: true}
+      );
+      throw err;
+    }
   }
 );
