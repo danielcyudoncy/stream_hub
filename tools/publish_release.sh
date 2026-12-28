@@ -3,18 +3,41 @@ set -euo pipefail
 
 # Keeps pubspec.yaml, lib/core/constants/app_constants.dart,
 # web/releases/version.json, and firebase_remote_config_template.json in sync
-# with web/releases/stream_hub.apk, and optionally deploys Hosting + Remote Config.
+# with web/releases/stream_hub.apk (and optional web/releases/StreamHubPro.dmg),
+# and optionally deploys Hosting + Remote Config + Cloud Function.
 #
 # Usage:
-#   ./tools/publish_release.sh            # sync files only
-#   ./tools/publish_release.sh --deploy   # sync files and deploy to Firebase
+#   ./tools/publish_release.sh                       # sync metadata only
+#   ./tools/publish_release.sh --deploy              # sync & deploy (Android APK + existing DMG if present)
+#   ./tools/publish_release.sh --with-macos          # rebuild DMG, then sync metadata
+#   ./tools/publish_release.sh --with-macos --deploy # rebuild DMG, sync, & deploy everything
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APK_PATH="$ROOT_DIR/web/releases/stream_hub.apk"
+DMG_PATH="$ROOT_DIR/web/releases/StreamHubPro.dmg"
+MACOS_DOWNLOAD_URL="https://stream-hub-fecfa.web.app/releases/StreamHubPro.dmg"
 PUBSPEC_PATH="$ROOT_DIR/pubspec.yaml"
 CONSTANTS_PATH="$ROOT_DIR/lib/core/constants/app_constants.dart"
 VERSION_JSON_PATH="$ROOT_DIR/web/releases/version.json"
 RC_TEMPLATE_PATH="$ROOT_DIR/firebase_remote_config_template.json"
+
+DO_DEPLOY=false
+WITH_MACOS=false
+for arg in "$@"; do
+  case "$arg" in
+    --deploy) DO_DEPLOY=true ;;
+    --with-macos) WITH_MACOS=true ;;
+    *)
+      echo "Unknown option: $arg" >&2
+      echo "Usage: $0 [--with-macos] [--deploy]" >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [[ "$WITH_MACOS" == true ]]; then
+  "$ROOT_DIR/tools/build_macos_dmg.sh" --build
+fi
 
 if [[ ! -f "$APK_PATH" ]]; then
   echo "ERROR: APK not found at $APK_PATH" >&2
@@ -33,10 +56,18 @@ fi
 APK_SIZE="$(wc -c < "$APK_PATH" | tr -d '[:space:]')"
 APK_SHA256="$(shasum -a 256 "$APK_PATH" | awk '{print $1}')"
 
+DMG_SIZE="0"
+if [[ -f "$DMG_PATH" ]]; then
+  DMG_SIZE="$(wc -c < "$DMG_PATH" | tr -d '[:space:]')"
+fi
+
 echo "Syncing release metadata:"
 echo "  version: $VERSION_NAME (build $BUILD_NUMBER)"
 echo "  apkSize: $APK_SIZE bytes"
 echo "  sha256:  $APK_SHA256"
+if [[ "$DMG_SIZE" -gt 0 ]]; then
+  echo "  dmgSize: $DMG_SIZE bytes"
+fi
 
 # Update AppConstants fallback version/build
 python3 - <<PY
@@ -88,6 +119,19 @@ set_param(
     "SHA-256 hex digest of the release APK verified before installation.",
     "STRING",
 )
+if int("$DMG_SIZE") > 0:
+    set_param(
+        "macos_download_url",
+        "$MACOS_DOWNLOAD_URL",
+        "Direct download link to the macOS DMG installer hosted on Firebase Hosting.",
+        "STRING",
+    )
+    set_param(
+        "macos_file_size",
+        "$DMG_SIZE",
+        "Exact byte size of the macOS DMG installer for dynamic UI display.",
+        "NUMBER",
+    )
 rc_path.write_text(json.dumps(rc, indent=2) + "\n")
 
 apk_url = params["apk_download_url"]["defaultValue"]["value"]
@@ -107,12 +151,16 @@ version_json = {
     "sha256": "$APK_SHA256",
     "release_notes": notes,
 }
+if int("$DMG_SIZE") > 0:
+    version_json["macos_download_url"] = "$MACOS_DOWNLOAD_URL"
+    version_json["macos_file_size"] = int("$DMG_SIZE")
+
 pathlib.Path("$VERSION_JSON_PATH").write_text(json.dumps(version_json, indent=2) + "\n")
 PY
 
 echo "Synced AppConstants, firebase_remote_config_template.json, and web/releases/version.json."
 
-if [[ "${1:-}" == "--deploy" ]]; then
+if [[ "$DO_DEPLOY" == true ]]; then
   echo "Deploying Firebase Hosting, Remote Config, and Functions..."
   firebase deploy --only hosting,remoteconfig,functions:onAppUpdateConfigPublished --project stream-hub-fecfa --non-interactive
 else

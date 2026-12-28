@@ -85,6 +85,8 @@ void main() {
         apkUrl: 'https://streamhub.pro/v2.apk',
         releaseNotes: ['Major update'],
         forceUpdate: true,
+        macosDownloadUrl: 'https://stream-hub-fecfa.web.app/releases/StreamHubPro.dmg',
+        macosFileSize: 70834560,
       );
 
       final json = info.toJson();
@@ -95,6 +97,9 @@ void main() {
       expect(json['apk_url'], 'https://streamhub.pro/v2.apk');
       expect(json['release_notes'], ['Major update']);
       expect(json['force_update'], isTrue);
+      expect(json['macos_download_url'], 'https://stream-hub-fecfa.web.app/releases/StreamHubPro.dmg');
+      expect(json['macos_file_size'], 70834560);
+      expect(info.formattedMacosFileSize, '67.6 MB');
     });
   });
 

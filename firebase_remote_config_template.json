@@ -55,6 +55,20 @@
       },
       "description": "SHA-256 hex digest of the release APK verified before installation.",
       "valueType": "STRING"
+    },
+    "macos_download_url": {
+      "defaultValue": {
+        "value": "https://stream-hub-fecfa.web.app/releases/StreamHubPro.dmg"
+      },
+      "description": "Direct download link to the macOS DMG installer hosted on Firebase Hosting.",
+      "valueType": "STRING"
+    },
+    "macos_file_size": {
+      "defaultValue": {
+        "value": "70834560"
+      },
+      "description": "Exact byte size of the macOS DMG installer for dynamic UI display.",
+      "valueType": "NUMBER"
     }
   }
 }
