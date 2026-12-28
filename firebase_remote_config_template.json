@@ -2,21 +2,21 @@
   "parameters": {
     "latest_version_code": {
       "defaultValue": {
-        "value": "5"
+        "value": "1"
       },
       "description": "The latest versionCode of the application (e.g. 1 corresponds to v1.0.0+1). Trigger update if > installed build number.",
       "valueType": "NUMBER"
     },
     "latest_version_name": {
       "defaultValue": {
-        "value": "1.0.4"
+        "value": "1.0.1"
       },
       "description": "User-facing version string displayed in the update dialog (e.g. 1.0.0).",
       "valueType": "STRING"
     },
     "min_supported_version_code": {
       "defaultValue": {
-        "value": "5"
+        "value": "1"
       },
       "description": "Minimum build number required to use the app. If installed build < this, force_update is enforced.",
       "valueType": "NUMBER"
@@ -30,7 +30,7 @@
     },
     "release_notes": {
       "defaultValue": {
-        "value": "• 40,000+ clean, watermark-free TV channel logos (tv-logo + iptv-org)\n• Faster progressive playlist sync (Live TV loads immediately while VOD syncs)\n• New customizable Subtitle Size controls (Small/Medium/Large/XL + slider in player & Settings)\n• Fixed Series season switching and Movie/Series playback issues\n• Updated QR pairing security, parental lock, and stability fixes"
+        "value": "\u2022 40,000+ clean, watermark-free TV channel logos (tv-logo + iptv-org)\n\u2022 Faster progressive playlist sync (Live TV loads immediately while VOD syncs)\n\u2022 New customizable Subtitle Size controls (Small/Medium/Large/XL + slider in player & Settings)\n\u2022 Fixed Series season switching and Movie/Series playback issues\n\u2022 Updated QR pairing security, parental lock, and stability fixes"
       },
       "description": "Multiline bulleted notes or JSON array of strings describing what's new in this release.",
       "valueType": "STRING"
@@ -44,14 +44,14 @@
     },
     "apk_file_size": {
       "defaultValue": {
-        "value": "61148909"
+        "value": "61214141"
       },
       "description": "Exact byte size of the release APK for dynamic UI display and download progress.",
       "valueType": "NUMBER"
     },
     "apk_sha256": {
       "defaultValue": {
-        "value": "ea422ce53359c505fbf01cfad42934f6a5ef1d37667e3f35922e96c80093cc9d"
+        "value": "6c12dd9eb675b739e6c0b5f008b6f0c4f478e2613cc8cf099f9f3fc124e80f45"
       },
       "description": "SHA-256 hex digest of the release APK verified before installation.",
       "valueType": "STRING"
