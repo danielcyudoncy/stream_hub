@@ -8,6 +8,7 @@ import '../../../core/iptv/models/player_negotiation.dart';
 import '../../../core/media/enums/playback_state.dart';
 import '../../../core/media/player/pip_floating_capable.dart';
 import '../../../data/models/media_item.dart';
+import '../../../data/services/provider_sync_service.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_radius.dart';
@@ -276,7 +277,10 @@ class _LiveTVPageState extends State<LiveTVPage> {
 
     final mainScaffold = Obx(() {
       final isFullscreen = controller.isFullscreenMode.value;
-      if (controller.isLoading.value) {
+      final isSyncingCatalog = Get.isRegistered<ProviderSyncService>() &&
+          Get.find<ProviderSyncService>().isPreparingCatalog;
+      if (controller.isLoading.value ||
+          (controller.channels.isEmpty && isSyncingCatalog)) {
         return PopScope(
           canPop: !isFullscreen,
           onPopInvokedWithResult: (didPop, _) {

@@ -6,6 +6,7 @@ import 'package:stream_hub/core/errors/exceptions.dart';
 import 'package:stream_hub/core/logging/logging_service.dart';
 import 'package:stream_hub/core/media/account_metadata_provider.dart';
 import 'package:stream_hub/core/media/enums/media_source_type.dart';
+import 'package:stream_hub/core/media/enums/media_type.dart';
 import 'package:stream_hub/core/media/media_source_factory.dart';
 import 'package:stream_hub/data/repositories/catalog_repository.dart';
 import 'package:stream_hub/data/repositories/media_source_repository.dart';
@@ -37,9 +38,15 @@ class ProviderSyncService extends GetxService {
   final LoggingService _logger;
 
   final RxBool isSyncing = false.obs;
+  final RxBool isHydratingCache = false.obs;
   final RxString currentSyncMessage = ''.obs;
   final RxDouble syncProgress = 0.0.obs;
   final RxString activeProviderName = ''.obs;
+
+  /// True while either hydrating local playlist cache or syncing from network.
+  bool get isPreparingCatalog => isHydratingCache.value || isSyncing.value;
+
+  Future<void>? _startupSyncInFlight;
 
   ProviderSyncService({
     required ProviderRepository repository,
@@ -124,6 +131,102 @@ class ProviderSyncService extends GetxService {
       return results;
     } finally {
       _scheduleSyncReset();
+    }
+  }
+
+  /// Ensures the in-memory catalog is populated on startup without blocking
+  /// app launch: hydrates any valid local cache first (offline-first), then
+  /// runs [syncPrimaryProviderAndQueueRemainder] in the background.
+  ///
+  /// Concurrent calls (from splash, home, or Live TV) share the same in-flight
+  /// future so duplicate startup syncs are never launched.
+  Future<void> ensureStartupSync({
+    bool force = false,
+    Duration minSyncInterval = defaultMinSyncInterval,
+  }) {
+    final existing = _startupSyncInFlight;
+    if (existing != null) return existing;
+
+    final future = _runStartupSync(
+      force: force,
+      minSyncInterval: minSyncInterval,
+    );
+    _startupSyncInFlight = future;
+    future.whenComplete(() {
+      if (identical(_startupSyncInFlight, future)) {
+        _startupSyncInFlight = null;
+      }
+    });
+    return future;
+  }
+
+  Future<void> _runStartupSync({
+    required bool force,
+    required Duration minSyncInterval,
+  }) async {
+    await _hydrateCatalogFromLocalCache();
+    await syncPrimaryProviderAndQueueRemainder(
+      force: force,
+      minSyncInterval: minSyncInterval,
+    );
+  }
+
+  /// Warms the in-memory catalog from any locally cached playlists so Live TV
+  /// can render channels immediately on cold start without waiting for network.
+  Future<void> _hydrateCatalogFromLocalCache() async {
+    final List<ProviderModel> providers;
+    try {
+      providers = await _repository.getAllProviders();
+    } catch (e) {
+      _logger.warning(
+        'Failed to load providers for cache hydration',
+        tag: 'ProviderSyncService',
+        error: e,
+      );
+      return;
+    }
+
+    final enabledProviders = providers.where((p) => p.enabled).toList();
+    if (enabledProviders.isEmpty) return;
+
+    isHydratingCache.value = true;
+    try {
+      for (final provider in enabledProviders) {
+        final existing = await _catalogRepo.getByProviderAndType(
+          provider.id,
+          MediaType.channel,
+        );
+        if (existing.isNotEmpty) continue;
+
+        final sourceType = _toMediaSourceType(provider.providerType);
+        if (sourceType == null) continue;
+
+        try {
+          final source = _sourceFactory.create(
+            provider.id,
+            sourceType,
+            _buildConfig(provider, sourceType),
+          );
+          await _sourceRepo.register(source);
+          await source.initialize();
+          final cachedChannels = await source.getChannels();
+          if (cachedChannels.isNotEmpty) {
+            await _catalogRepo.upsertItems(cachedChannels);
+            _logger.info(
+              'Hydrated ${cachedChannels.length} cached channels for "${provider.name}"',
+              tag: 'ProviderSyncService',
+            );
+          }
+        } catch (e) {
+          _logger.warning(
+            'Failed to hydrate cached playlist for "${provider.name}"',
+            tag: 'ProviderSyncService',
+            error: e,
+          );
+        }
+      }
+    } finally {
+      isHydratingCache.value = false;
     }
   }
 

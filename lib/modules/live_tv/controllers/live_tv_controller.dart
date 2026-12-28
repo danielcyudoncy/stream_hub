@@ -22,6 +22,7 @@ import '../../../data/repositories/favorite_repository.dart';
 import '../../../data/repositories/provider_repository.dart';
 import '../../../data/services/database_service.dart';
 import '../../../data/services/catalog_refresh_coordinator.dart';
+import '../../../data/services/provider_sync_service.dart';
 import '../../../core/media/media_engine.dart';
 import '../../../core/media/media_library.dart';
 import '../../../core/services/screen_awake_service.dart';
@@ -104,6 +105,9 @@ class LiveTVController extends GetxController {
         _needsLiveTvReload = false;
         await _loadLiveTVData();
       } while (_needsLiveTvReload);
+      if (_allChannels.isEmpty && Get.isRegistered<ProviderSyncService>()) {
+        unawaited(Get.find<ProviderSyncService>().ensureStartupSync());
+      }
     } finally {
       _isLoadingLiveTv = false;
     }
