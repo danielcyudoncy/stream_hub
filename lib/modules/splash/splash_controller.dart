@@ -93,7 +93,7 @@ class SplashController extends GetxController {
               // so the user can reach Home and see the loading state/empty state.
               if (Get.isRegistered<ProviderSyncService>()) {
                 final syncService = Get.find<ProviderSyncService>();
-                unawaited(syncService.syncPrimaryProviderAndQueueRemainder());
+                unawaited(syncService.ensureStartupSync());
               }
               statusMessage.value = 'Ready!';
               _navigateAway(AppRoutes.home);

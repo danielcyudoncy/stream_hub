@@ -17,6 +17,7 @@ import '../../../data/repositories/provider_repository.dart';
 import '../../../core/media/repositories/playback_repository.dart';
 import '../../../data/services/catalog_refresh_coordinator.dart';
 import '../../../data/services/home_snapshot_service.dart';
+import '../../../data/services/provider_sync_service.dart';
 import 'package:flutter/material.dart';
 import '../../../core/services/tmdb_catalog_service.dart';
 import '../../../core/services/app_update_service.dart';
@@ -140,6 +141,11 @@ class HomeController extends GetxController {
           _log('[HOME] Provider load timed out');
         },
       );
+      // Ensure catalog hydration + background sync runs regardless of which
+      // auth/splash path navigated to Home. Never awaited so startup stays fast.
+      if (providerCount.value > 0 && Get.isRegistered<ProviderSyncService>()) {
+        unawaited(Get.find<ProviderSyncService>().ensureStartupSync());
+      }
       final snapshot = await _snapshotService.load().timeout(
         const Duration(seconds: 2),
         onTimeout: () => null,
