@@ -1,5 +1,7 @@
 package com.example.stream_hub
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -13,6 +15,7 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     companion object {
         private const val PLAYBACK_LIFECYCLE_CHANNEL = "stream_hub/playback_lifecycle"
+        private const val APP_UPDATES_CHANNEL_ID = "app_updates"
         private val activeMediaKitHandles =
             java.util.Collections.synchronizedSet(mutableSetOf<Long>())
         private val orphanedMediaKitHandles =
@@ -21,6 +24,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        createAppUpdatesNotificationChannel()
 
         // Track native playback resources across Flutter hot restarts so
         // orphaned MediaKit/ExoPlayer/NativeActivity streams never keep playing
@@ -406,6 +410,21 @@ class MainActivity : FlutterActivity() {
                 .invoke(null, this, flutterEngine)
         } catch (_: Throwable) {
             // IJK not compiled into this build; ignore.
+        }
+    }
+
+    private fun createAppUpdatesNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                APP_UPDATES_CHANNEL_ID,
+                "App Updates",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "Notifications when a new StreamHub Pro update is available."
+                enableVibration(true)
+            }
+            val manager = getSystemService(NotificationManager::class.java)
+            manager?.createNotificationChannel(channel)
         }
     }
 }

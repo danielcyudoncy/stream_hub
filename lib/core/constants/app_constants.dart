@@ -1,12 +1,12 @@
 class AppConstants {
   // App Info
   static const String appName = 'StreamHub Pro';
-  static const String appVersion = '1.0.3';
-  static const String appBuildNumber = '4';
+  static const String appVersion = '1.0.1';
+  static const String appBuildNumber = '1';
   static const String developerName = 'StreamHub Pro Team';
   static const String appWebsite = 'https://streamhub-pro-website.web.app';
   static const String defaultUpdateManifestUrl =
-      'https://streamhub-pro-website.web.app/api/version.json';
+      'https://stream-hub-fecfa.web.app/releases/version.json';
 
   // Remote Config Keys for App Updates
   static const String keyRemoteConfigLatestVersionCode = 'latest_version_code';
@@ -16,6 +16,10 @@ class AppConstants {
   static const String keyRemoteConfigApkDownloadUrl = 'apk_download_url';
   static const String keyRemoteConfigReleaseNotes = 'release_notes';
   static const String keyRemoteConfigForceUpdate = 'force_update';
+  static const String keyRemoteConfigApkFileSize = 'apk_file_size';
+  static const String keyRemoteConfigApkSha256 = 'apk_sha256';
+  static const String fcmTopicAppUpdates = 'app_updates';
+  static const String keyDismissedUpdateBuild = 'dismissed_update_build';
 
   // Hive Box Names
   static const String boxSettings = 'settings';
