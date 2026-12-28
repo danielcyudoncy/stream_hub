@@ -18,6 +18,8 @@ class AppConstants {
   static const String keyRemoteConfigForceUpdate = 'force_update';
   static const String keyRemoteConfigApkFileSize = 'apk_file_size';
   static const String keyRemoteConfigApkSha256 = 'apk_sha256';
+  static const String keyRemoteConfigMacosDownloadUrl = 'macos_download_url';
+  static const String keyRemoteConfigMacosFileSize = 'macos_file_size';
   static const String fcmTopicAppUpdates = 'app_updates';
   static const String keyDismissedUpdateBuild = 'dismissed_update_build';
 

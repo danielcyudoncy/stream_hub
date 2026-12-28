@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import '../../core/helpers/platform_helper.dart';
 import '../../core/services/app_update_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_radius.dart';
@@ -33,6 +34,14 @@ class AppUpdateDialog extends StatefulWidget {
 class _AppUpdateDialogState extends State<AppUpdateDialog>
     with WidgetsBindingObserver {
   AppUpdateInfo get updateInfo => widget.updateInfo;
+
+  String get _displayFileSize => PlatformHelper.isMacOS
+      ? updateInfo.formattedMacosFileSize
+      : updateInfo.formattedFileSize;
+
+  String get _browserDownloadUrl => PlatformHelper.isMacOS
+      ? (updateInfo.macosDownloadUrl ?? '')
+      : updateInfo.apkUrl;
 
   @override
   void initState() {
@@ -208,7 +217,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog>
                       color: colorScheme.primary,
                     ).copyWith(fontWeight: FontWeight.w600),
                   ),
-                  if (updateInfo.formattedFileSize.isNotEmpty) ...[
+                  if (_displayFileSize.isNotEmpty) ...[
                     Container(
                       width: 4,
                       height: 4,
@@ -218,7 +227,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog>
                       ),
                     ),
                     Text(
-                      updateInfo.formattedFileSize,
+                      _displayFileSize,
                       style: AppTypography.getCaption(
                         color: colorScheme.onSurface.withValues(alpha: 0.7),
                       ).copyWith(fontWeight: FontWeight.w600),
@@ -480,10 +489,10 @@ class _AppUpdateDialogState extends State<AppUpdateDialog>
             ),
           ),
         ],
-        if (updateInfo.apkUrl.isNotEmpty)
+        if (_browserDownloadUrl.isNotEmpty)
           TvFocusable(
             onTap: () async {
-              await service.openInBrowser(updateInfo.apkUrl);
+              await service.openInBrowser(_browserDownloadUrl);
             },
             borderRadius: AppRadius.medium,
             child: Container(
@@ -542,9 +551,13 @@ class _AppUpdateDialogState extends State<AppUpdateDialog>
                       ? '${(service.downloadProgress.value * 100).toInt()}% Downloading...'
                       : (hasDownloadedApk && (isDownloaded || isInstalling || service.status.value == AppUpdateStatus.error)
                             ? 'Retry Install'
-                            : (updateInfo.formattedFileSize.isNotEmpty
-                                  ? 'Install In-App (${updateInfo.formattedFileSize})'
-                                  : 'Install In-App')),
+                            : (PlatformHelper.isMacOS
+                                  ? (_displayFileSize.isNotEmpty
+                                        ? 'Download DMG ($_displayFileSize)'
+                                        : 'Download DMG')
+                                  : (_displayFileSize.isNotEmpty
+                                        ? 'Install In-App ($_displayFileSize)'
+                                        : 'Install In-App'))),
                   style: AppTypography.getBody(color: Colors.white).copyWith(fontWeight: FontWeight.bold),
                 ),
               ],

@@ -7,6 +7,8 @@ class AppUpdateInfo {
   final bool forceUpdate;
   final int? fileSize;
   final String? sha256;
+  final String? macosDownloadUrl;
+  final int? macosFileSize;
 
   const AppUpdateInfo({
     required this.latestVersion,
@@ -17,6 +19,8 @@ class AppUpdateInfo {
     this.forceUpdate = false,
     this.fileSize,
     this.sha256,
+    this.macosDownloadUrl,
+    this.macosFileSize,
   });
 
   factory AppUpdateInfo.fromJson(Map<String, dynamic> json) {
@@ -43,6 +47,10 @@ class AppUpdateInfo {
       forceUpdate: json['force_update'] == true || json['forceUpdate'] == true,
       fileSize: json['file_size'] is num ? (json['file_size'] as num).toInt() : null,
       sha256: json['sha256']?.toString(),
+      macosDownloadUrl: (json['macos_download_url'] ?? json['macosDownloadUrl'])?.toString().trim(),
+      macosFileSize: json['macos_file_size'] is num
+          ? (json['macos_file_size'] as num).toInt()
+          : (json['macosFileSize'] is num ? (json['macosFileSize'] as num).toInt() : null),
     );
   }
 
@@ -54,8 +62,12 @@ class AppUpdateInfo {
   }
 
   /// Human-readable file size string (e.g. "58.3 MB"), or empty if unknown.
-  String get formattedFileSize {
-    final bytes = fileSize;
+  String get formattedFileSize => _formatBytes(fileSize);
+
+  /// Human-readable macOS DMG file size string, or empty if unknown.
+  String get formattedMacosFileSize => _formatBytes(macosFileSize);
+
+  static String _formatBytes(int? bytes) {
     if (bytes == null || bytes <= 0) return '';
     final mb = bytes / (1024 * 1024);
     if (mb >= 1) return '${mb.toStringAsFixed(1)} MB';
@@ -72,5 +84,8 @@ class AppUpdateInfo {
     'force_update': forceUpdate,
     if (fileSize != null) 'file_size': fileSize,
     if (sha256 != null) 'sha256': sha256,
+    if (macosDownloadUrl != null && macosDownloadUrl!.isNotEmpty)
+      'macos_download_url': macosDownloadUrl,
+    if (macosFileSize != null) 'macos_file_size': macosFileSize,
   };
 }

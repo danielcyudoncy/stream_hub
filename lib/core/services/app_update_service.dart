@@ -530,6 +530,8 @@ class AppUpdateService extends GetxService with WidgetsBindingObserver {
         AppConstants.keyRemoteConfigForceUpdate: false,
         AppConstants.keyRemoteConfigApkFileSize: 0,
         AppConstants.keyRemoteConfigApkSha256: '',
+        AppConstants.keyRemoteConfigMacosDownloadUrl: '',
+        AppConstants.keyRemoteConfigMacosFileSize: 0,
       });
 
       final updated = await remoteConfig.fetchAndActivate();
@@ -612,6 +614,14 @@ class AppUpdateService extends GetxService with WidgetsBindingObserver {
       remoteConfig,
       [AppConstants.keyRemoteConfigApkSha256, 'sha256'],
     );
+    final macosUrl = _getRemoteConfigString(
+      remoteConfig,
+      [AppConstants.keyRemoteConfigMacosDownloadUrl, 'macos_url', 'dmg_url'],
+    );
+    final macosFileSize = _getRemoteConfigInt(
+      remoteConfig,
+      [AppConstants.keyRemoteConfigMacosFileSize, 'dmg_file_size'],
+    );
 
     final isNewer = latestBuildNumber > currentBuildNumber.value;
     if (!isNewer) {
@@ -637,6 +647,8 @@ class AppUpdateService extends GetxService with WidgetsBindingObserver {
       forceUpdate: isForced,
       fileSize: fileSize > 0 ? fileSize : null,
       sha256: sha256Hash.isNotEmpty ? sha256Hash : null,
+      macosDownloadUrl: macosUrl.isNotEmpty ? macosUrl : null,
+      macosFileSize: macosFileSize > 0 ? macosFileSize : null,
     );
 
     updateInfo.value = info;
@@ -830,6 +842,20 @@ class AppUpdateService extends GetxService with WidgetsBindingObserver {
   /// Downloads the APK, verifies magic bytes + optional SHA-256 checksum,
   /// and triggers system installation.
   Future<bool> startDownloadAndInstall(AppUpdateInfo info) async {
+    if (PlatformHelper.isMacOS) {
+      final macosUrl = info.macosDownloadUrl?.trim() ?? '';
+      if (macosUrl.isEmpty) {
+        status.value = AppUpdateStatus.error;
+        errorMessage.value = 'No macOS DMG download URL is configured for this release.';
+        _logger?.warning(
+          'Missing macos_download_url for macOS update build ${info.buildNumber}.',
+          tag: 'AppUpdateService',
+        );
+        return false;
+      }
+      return await openInBrowser(macosUrl);
+    }
+
     if (PlatformHelper.isDesktop) {
       try {
         final uri = Uri.parse(info.apkUrl);
