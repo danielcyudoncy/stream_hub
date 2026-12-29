@@ -127,6 +127,18 @@ class AppUpdateService extends GetxService with WidgetsBindingObserver {
     await _appInfoFuture;
   }
 
+  /// Normalizes Flutter Android `--split-per-abi` versionCode offsets
+  /// (`+1000` armeabi-v7a, `+2000` arm64-v8a, `+3000` x86, `+4000` x86_64)
+  /// back to the logical pubspec build number so comparisons against a single
+  /// Remote Config `latest_version_code` stay accurate across all APKs.
+  static int normalizeBuildNumber(int rawBuild) {
+    if (rawBuild >= 1000) {
+      final normalized = rawBuild % 1000;
+      if (normalized > 0) return normalized;
+    }
+    return rawBuild;
+  }
+
   Future<void> _loadCurrentAppInfo() async {
     try {
       final info = await PackageInfo.fromPlatform();
@@ -135,7 +147,13 @@ class AppUpdateService extends GetxService with WidgetsBindingObserver {
       }
       final parsedBuild = int.tryParse(info.buildNumber);
       if (parsedBuild != null && parsedBuild > 0) {
-        currentBuildNumber.value = parsedBuild;
+        final normalizedBuild = normalizeBuildNumber(parsedBuild);
+        currentBuildNumber.value = normalizedBuild;
+        _logger?.info(
+          'Current application version: ${currentVersion.value}+$normalizedBuild (rawBuild=$parsedBuild)',
+          tag: 'AppUpdateService',
+        );
+        return;
       }
       _logger?.info(
         'Current application version: ${currentVersion.value}+${currentBuildNumber.value}',
@@ -623,19 +641,20 @@ class AppUpdateService extends GetxService with WidgetsBindingObserver {
       [AppConstants.keyRemoteConfigMacosFileSize, 'dmg_file_size'],
     );
 
-    final isNewer = latestBuildNumber > currentBuildNumber.value;
+    final installedBuild = normalizeBuildNumber(currentBuildNumber.value);
+    final isNewer = latestBuildNumber > installedBuild;
     if (!isNewer) {
       updateInfo.value = null;
       status.value = AppUpdateStatus.upToDate;
       _logger?.info(
-        '[$source] Up to date (installed=${currentBuildNumber.value}, remote=$latestBuildNumber).',
+        '[$source] Up to date (installed=$installedBuild, remote=$latestBuildNumber).',
         tag: 'AppUpdateService',
       );
       return null;
     }
 
     final isForced =
-        forceUpdateConfig || (minSupportedBuild > currentBuildNumber.value);
+        forceUpdateConfig || (minSupportedBuild > installedBuild);
     final info = AppUpdateInfo(
       latestVersion: latestVersionName.isNotEmpty
           ? latestVersionName
@@ -665,12 +684,16 @@ class AppUpdateService extends GetxService with WidgetsBindingObserver {
       try {
         final val = rc.getInt(key);
         if (val > 0) return val;
-      } catch (_) {}
+      } catch (e) {
+        _logger?.debug('Remote Config getInt failed for $key: $e', tag: 'AppUpdateService');
+      }
       try {
         final strVal = rc.getString(key).trim();
         final parsed = int.tryParse(strVal);
         if (parsed != null && parsed > 0) return parsed;
-      } catch (_) {}
+      } catch (e) {
+        _logger?.debug('Remote Config getString(int) failed for $key: $e', tag: 'AppUpdateService');
+      }
     }
     return 0;
   }
@@ -680,7 +703,9 @@ class AppUpdateService extends GetxService with WidgetsBindingObserver {
       try {
         final val = rc.getString(key).trim();
         if (val.isNotEmpty) return val;
-      } catch (_) {}
+      } catch (e) {
+        _logger?.debug('Remote Config getString failed for $key: $e', tag: 'AppUpdateService');
+      }
     }
     return '';
   }
@@ -690,11 +715,15 @@ class AppUpdateService extends GetxService with WidgetsBindingObserver {
       try {
         final val = rc.getBool(key);
         if (val) return true;
-      } catch (_) {}
+      } catch (e) {
+        _logger?.debug('Remote Config getBool failed for $key: $e', tag: 'AppUpdateService');
+      }
       try {
         final strVal = rc.getString(key).trim().toLowerCase();
         if (strVal == 'true' || strVal == '1') return true;
-      } catch (_) {}
+      } catch (e) {
+        _logger?.debug('Remote Config getString(bool) failed for $key: $e', tag: 'AppUpdateService');
+      }
     }
     return false;
   }
@@ -762,12 +791,13 @@ class AppUpdateService extends GetxService with WidgetsBindingObserver {
           jsonDecode(trimmedBody) as Map<String, dynamic>;
       final info = AppUpdateInfo.fromJson(json);
 
-      final isNewer = info.buildNumber > currentBuildNumber.value;
+      final installedBuild = normalizeBuildNumber(currentBuildNumber.value);
+      final isNewer = info.buildNumber > installedBuild;
       if (isNewer) {
         updateInfo.value = info;
         status.value = AppUpdateStatus.updateAvailable;
         _logger?.info(
-          '[http_manifest] Update available: v${info.latestVersion} (build ${info.buildNumber}, installed=${currentBuildNumber.value}).',
+          '[http_manifest] Update available: v${info.latestVersion} (build ${info.buildNumber}, installed=$installedBuild).',
           tag: 'AppUpdateService',
         );
         return info;
@@ -775,7 +805,7 @@ class AppUpdateService extends GetxService with WidgetsBindingObserver {
         updateInfo.value = null;
         status.value = AppUpdateStatus.upToDate;
         _logger?.info(
-          '[http_manifest] Up to date (installed=${currentBuildNumber.value}, remote=${info.buildNumber}).',
+          '[http_manifest] Up to date (installed=$installedBuild, remote=${info.buildNumber}).',
           tag: 'AppUpdateService',
         );
         return null;

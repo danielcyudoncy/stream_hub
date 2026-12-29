@@ -196,6 +196,17 @@ void main() {
       expect(service.status.value, AppUpdateStatus.updateAvailable);
     });
 
+    test('normalizeBuildNumber strips split-per-abi offsets', () {
+      expect(AppUpdateService.normalizeBuildNumber(1), 1);
+      expect(AppUpdateService.normalizeBuildNumber(5), 5);
+      expect(AppUpdateService.normalizeBuildNumber(999), 999);
+      expect(AppUpdateService.normalizeBuildNumber(1001), 1);
+      expect(AppUpdateService.normalizeBuildNumber(2001), 1);
+      expect(AppUpdateService.normalizeBuildNumber(2005), 5);
+      expect(AppUpdateService.normalizeBuildNumber(4001), 1);
+      expect(AppUpdateService.normalizeBuildNumber(2000), 2000);
+    });
+
     test('openInBrowser handles invalid URL gracefully', () async {
       final service = AppUpdateService();
       final success = await service.openInBrowser('');
