@@ -4,6 +4,7 @@ import 'package:stream_hub/core/errors/exceptions.dart';
 import 'package:stream_hub/core/logging/logging_service.dart';
 import 'package:stream_hub/modules/authentication/auth_controller.dart';
 import 'package:stream_hub/modules/authentication/repositories/auth_repository.dart';
+import 'package:stream_hub/modules/authentication/services/auth_service.dart';
 import 'package:stream_hub/core/media/enums/playback_engine_preference.dart';
 import 'package:stream_hub/core/media/player/player_settings.dart';
 import 'package:stream_hub/core/media/repositories/playback_repository.dart';
@@ -55,6 +56,12 @@ class SettingsController extends GetxController {
   final RxBool isLoading = false.obs;
   final RxString errorMessage = ''.obs;
   final RxBool isDeveloperModeUnlocked = false.obs;
+
+  bool get isSuperAdmin =>
+      Get.isRegistered<AuthService>() && Get.find<AuthService>().isSuperAdmin.value;
+
+  RxBool? get isSuperAdminRx =>
+      Get.isRegistered<AuthService>() ? Get.find<AuthService>().isSuperAdmin : null;
 
   SettingsModel? _settings;
   PlayerSettings? _playerSettings;

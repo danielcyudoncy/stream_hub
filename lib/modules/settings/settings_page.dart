@@ -71,6 +71,24 @@ class SettingsPage extends GetView<SettingsController> {
                 children: [
                   AppSpacing.heightXL,
                   _buildDeveloperSection(context, colorScheme),
+                  Builder(builder: (context) {
+                    final isSuperAdminRx = controller.isSuperAdminRx;
+                    if (isSuperAdminRx == null) {
+                      return const SizedBox.shrink();
+                    }
+                    return Obx(() {
+                      if (!isSuperAdminRx.value) {
+                        return const SizedBox.shrink();
+                      }
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          AppSpacing.heightMD,
+                          _buildAdminSection(context, colorScheme),
+                        ],
+                      );
+                    });
+                  }),
                 ],
               );
             }),
@@ -868,6 +886,29 @@ class SettingsPage extends GetView<SettingsController> {
             leadingIcon: Icons.code_outlined,
             onTap: () => Get.toNamed('/licenses'),
             trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAdminSection(BuildContext context, ColorScheme colorScheme) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(
+          title: 'Administration',
+          subtitle: 'Super admin tools and user entitlements',
+        ),
+        AppSpacing.heightXS,
+        AppCard(
+          child: SettingsTile(
+            title: 'Super Admin Console',
+            subtitle: 'View users, stats, and grant or revoke access',
+            leadingIcon: Icons.admin_panel_settings_outlined,
+            onTap: () => Get.toNamed(AppRoutes.admin),
+            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+            showDivider: false,
           ),
         ),
       ],

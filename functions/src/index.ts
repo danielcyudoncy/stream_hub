@@ -956,3 +956,509 @@ export const onAppUpdateConfigPublished = onConfigUpdated(
     }
   }
 );
+
+// ============================================================================
+// Super-Admin Management Endpoints
+// ============================================================================
+
+const ADMIN_OWNER_PLAN_CODE = "OWNER_LIFETIME_VIP";
+const ADMIN_OWNER_PLAN_NAME = "👑 Owner Lifetime VIP";
+const ADMIN_COMP_LIFETIME_PLAN_CODE = "COMP_LIFETIME_VIP";
+const ADMIN_COMP_LIFETIME_PLAN_NAME = "Comped Lifetime Premium";
+const ADMIN_COMP_TRIAL_PLAN_CODE = "FREE_TRIAL_30D";
+const ADMIN_COMP_TRIAL_PLAN_NAME = "30-Day Free Trial";
+const ADMIN_LIFETIME_EXPIRY_ISO = "2099-12-31T23:59:59.000Z";
+const ADMIN_MAX_PAGE_SIZE = 100;
+const ADMIN_DEFAULT_PAGE_SIZE = 50;
+
+interface AdminCaller {
+  uid: string;
+  email: string | null;
+}
+
+/**
+ * Verifies that the HTTP request carries a valid Firebase ID token belonging
+ * to a user with the `superAdmin: true` custom claim.
+ */
+async function requireSuperAdmin(
+  req: {headers: {authorization?: string}},
+  res: {status: (code: number) => {json: (body: unknown) => void}}
+): Promise<AdminCaller | null> {
+  const token = extractBearerToken(req.headers.authorization);
+  if (!token) {
+    res.status(401).json({error: "Missing Authorization Bearer token."});
+    return null;
+  }
+
+  let decoded: admin.auth.DecodedIdToken;
+  try {
+    decoded = await admin.auth().verifyIdToken(token);
+  } catch (err) {
+    logger.warn("Super-admin token verification failed", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    res.status(401).json({error: "Invalid or expired Firebase ID token."});
+    return null;
+  }
+
+  if (decoded.superAdmin !== true) {
+    logger.warn("Unauthorized super-admin access attempt", {
+      uid: decoded.uid,
+    });
+    res.status(403).json({error: "Forbidden: super admin privileges required."});
+    return null;
+  }
+
+  return {
+    uid: decoded.uid,
+    email: decoded.email ?? null,
+  };
+}
+
+function isValidUid(uid: string): boolean {
+  return uid.length >= 1 && uid.length <= 128 && !uid.includes("/");
+}
+
+async function recordAdminAuditLog(params: {
+  actor: AdminCaller;
+  targetUid: string;
+  targetEmail: string | null;
+  action: string;
+  reason?: string | null;
+  metadata?: Record<string, unknown>;
+}): Promise<void> {
+  await db.collection("admin_audit_logs").add({
+    actorUid: params.actor.uid,
+    actorEmail: params.actor.email,
+    targetUid: params.targetUid,
+    targetEmail: params.targetEmail,
+    action: params.action,
+    reason: params.reason?.trim() || null,
+    metadata: params.metadata ?? {},
+    source: "cloud_function",
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+}
+
+/**
+ * Lists Firebase Auth users joined with their Firestore subscription status.
+ *
+ * GET /adminListUsers?limit=50&pageToken=<token>
+ * Requires `Authorization: Bearer <idToken>` with `superAdmin: true`.
+ */
+export const adminListUsers = onRequest(
+  {region: "us-central1", cors: true},
+  async (req, res) => {
+    if (req.method !== "GET") {
+      res.status(405).json({error: "Method not allowed"});
+      return;
+    }
+
+    const caller = await requireSuperAdmin(req, res);
+    if (!caller) return;
+
+    const rawLimit = Number(req.query.limit ?? ADMIN_DEFAULT_PAGE_SIZE);
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(Math.max(Math.trunc(rawLimit), 1), ADMIN_MAX_PAGE_SIZE)
+      : ADMIN_DEFAULT_PAGE_SIZE;
+    const pageToken =
+      typeof req.query.pageToken === "string" && req.query.pageToken.trim()
+        ? req.query.pageToken.trim()
+        : undefined;
+
+    try {
+      const listResult = await admin.auth().listUsers(limit, pageToken);
+      const users = listResult.users;
+
+      const subRefs = users.map((u) => subscriptionDocRef(u.uid));
+      const subSnaps =
+        subRefs.length > 0 ? await db.getAll(...subRefs) : [];
+
+      const items = users.map((u, idx) => {
+        const subData = subSnaps[idx]?.data() ?? null;
+        return {
+          uid: u.uid,
+          email: u.email ?? null,
+          displayName: u.displayName ?? null,
+          disabled: u.disabled,
+          isSuperAdmin: u.customClaims?.superAdmin === true,
+          providers: u.providerData.map((p) => p.providerId),
+          createdAt: u.metadata.creationTime ?? null,
+          lastSignInAt: u.metadata.lastSignInTime ?? null,
+          subscription: subData
+            ? {
+                status: subData.status ?? "none",
+                tier: subData.tier ?? "free",
+                planCode: subData.planCode ?? "",
+                planName: subData.planName ?? "Free Tier",
+                interval: subData.interval ?? "none",
+                expiryDate: subData.expiryDate ?? null,
+                isAutoRenewing: Boolean(subData.isAutoRenewing),
+                reference: subData.reference ?? null,
+              }
+            : null,
+        };
+      });
+
+      res.status(200).json({
+        users: items,
+        nextPageToken: listResult.pageToken ?? null,
+      });
+    } catch (err) {
+      logger.error("adminListUsers failed", {
+        actorUid: caller.uid,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      res.status(500).json({error: "Failed to list users."});
+    }
+  }
+);
+
+/**
+ * Grants a comped/lifetime/custom-duration premium subscription (or owner VIP)
+ * to a target user and records an entry in `admin_audit_logs`.
+ *
+ * POST /adminGrantSubscription
+ * Body: { uid?: string, email?: string, grantType?: "lifetime" | "owner_vip" | "trial" | "days", days?: number, reason?: string }
+ */
+export const adminGrantSubscription = onRequest(
+  {region: "us-central1", cors: true},
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({error: "Method not allowed"});
+      return;
+    }
+
+    const caller = await requireSuperAdmin(req, res);
+    if (!caller) return;
+
+    const body = (req.body ?? {}) as {
+      uid?: unknown;
+      email?: unknown;
+      grantType?: unknown;
+      days?: unknown;
+      reason?: unknown;
+    };
+
+    const rawUid = typeof body.uid === "string" ? body.uid.trim() : "";
+    const rawEmail = typeof body.email === "string" ? body.email.trim() : "";
+    const grantType =
+      typeof body.grantType === "string" && body.grantType.trim()
+        ? body.grantType.trim().toLowerCase()
+        : "lifetime";
+    const reason =
+      typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : null;
+
+    if ((!rawUid && !rawEmail) || (rawUid && rawEmail)) {
+      res.status(400).json({error: "Provide exactly one of uid or email."});
+      return;
+    }
+    if (rawUid && !isValidUid(rawUid)) {
+      res.status(400).json({error: "Invalid uid."});
+      return;
+    }
+
+    try {
+      const targetUser = rawUid
+        ? await admin.auth().getUser(rawUid)
+        : await admin.auth().getUserByEmail(rawEmail);
+
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const subRef = subscriptionDocRef(targetUser.uid);
+      const existingSnap = await subRef.get();
+      const existingCreatedAt =
+        typeof existingSnap.data()?.createdAt === "string"
+          ? existingSnap.data()!.createdAt
+          : nowIso;
+
+      let status = "active";
+      let planCode = ADMIN_COMP_LIFETIME_PLAN_CODE;
+      let planName = ADMIN_COMP_LIFETIME_PLAN_NAME;
+      let interval = "lifetime";
+      let expiryDate = ADMIN_LIFETIME_EXPIRY_ISO;
+
+      if (grantType === "owner_vip") {
+        planCode = ADMIN_OWNER_PLAN_CODE;
+        planName = ADMIN_OWNER_PLAN_NAME;
+        interval = "lifetime";
+        expiryDate = ADMIN_LIFETIME_EXPIRY_ISO;
+      } else if (grantType === "trial") {
+        status = "trial";
+        planCode = ADMIN_COMP_TRIAL_PLAN_CODE;
+        planName = ADMIN_COMP_TRIAL_PLAN_NAME;
+        interval = "trial";
+        expiryDate = new Date(
+          now.getTime() + SUBSCRIPTION_DURATION_MS
+        ).toISOString();
+      } else if (grantType === "days") {
+        const days = Number(body.days);
+        if (!Number.isFinite(days) || days < 1 || days > 3650) {
+          res.status(400).json({
+            error: "When grantType is 'days', days must be between 1 and 3650.",
+          });
+          return;
+        }
+        const wholeDays = Math.trunc(days);
+        planCode = `COMP_${wholeDays}D`;
+        planName = `Comped Premium (${wholeDays} days)`;
+        interval = "custom";
+        expiryDate = new Date(
+          now.getTime() + wholeDays * 24 * 60 * 60 * 1000
+        ).toISOString();
+      } else if (grantType !== "lifetime") {
+        res.status(400).json({
+          error: "Invalid grantType. Use 'lifetime', 'owner_vip', 'trial', or 'days'.",
+        });
+        return;
+      }
+
+      const subscriptionDoc: SubscriptionDocument = {
+        userId: targetUser.uid,
+        email: targetUser.email ?? "",
+        status,
+        tier: "premium",
+        planCode,
+        planName,
+        amount: 0,
+        currency: DEFAULT_PLAN_CURRENCY,
+        interval,
+        subscriptionCode: null,
+        customerCode: null,
+        reference: `admin_grant_${grantType}_${now.getTime()}`,
+        startDate: nowIso,
+        expiryDate,
+        createdAt: existingCreatedAt,
+        updatedAt: nowIso,
+        isAutoRenewing: false,
+      };
+
+      await subRef.set(subscriptionDoc);
+      await recordAdminAuditLog({
+        actor: caller,
+        targetUid: targetUser.uid,
+        targetEmail: targetUser.email ?? null,
+        action: "grant_subscription",
+        reason,
+        metadata: {grantType, planCode, expiryDate},
+      });
+
+      res.status(200).json({
+        success: true,
+        subscription: subscriptionDoc,
+      });
+    } catch (err) {
+      const code = (err as {code?: string})?.code;
+      if (code === "auth/user-not-found") {
+        res.status(404).json({error: "User not found."});
+        return;
+      }
+      logger.error("adminGrantSubscription failed", {
+        actorUid: caller.uid,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      res.status(500).json({error: "Failed to grant subscription."});
+    }
+  }
+);
+
+/**
+ * Revokes a user's active subscription access immediately and records an audit log.
+ *
+ * POST /adminRevokeSubscription
+ * Body: { uid?: string, email?: string, reason?: string }
+ */
+export const adminRevokeSubscription = onRequest(
+  {region: "us-central1", cors: true},
+  async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({error: "Method not allowed"});
+      return;
+    }
+
+    const caller = await requireSuperAdmin(req, res);
+    if (!caller) return;
+
+    const body = (req.body ?? {}) as {
+      uid?: unknown;
+      email?: unknown;
+      reason?: unknown;
+    };
+
+    const rawUid = typeof body.uid === "string" ? body.uid.trim() : "";
+    const rawEmail = typeof body.email === "string" ? body.email.trim() : "";
+    const reason =
+      typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : null;
+
+    if ((!rawUid && !rawEmail) || (rawUid && rawEmail)) {
+      res.status(400).json({error: "Provide exactly one of uid or email."});
+      return;
+    }
+    if (rawUid && !isValidUid(rawUid)) {
+      res.status(400).json({error: "Invalid uid."});
+      return;
+    }
+
+    try {
+      const targetUser = rawUid
+        ? await admin.auth().getUser(rawUid)
+        : await admin.auth().getUserByEmail(rawEmail);
+
+      const nowIso = new Date().toISOString();
+      const subRef = subscriptionDocRef(targetUser.uid);
+      const existingSnap = await subRef.get();
+      const existing = existingSnap.data();
+
+      const updatedDoc: SubscriptionDocument = {
+        userId: targetUser.uid,
+        email: targetUser.email ?? "",
+        status: "cancelled",
+        tier: "free",
+        planCode:
+          typeof existing?.planCode === "string" ? existing.planCode : "",
+        planName: "Free Tier",
+        amount: 0,
+        currency: DEFAULT_PLAN_CURRENCY,
+        interval: "none",
+        subscriptionCode: null,
+        customerCode:
+          typeof existing?.customerCode === "string"
+            ? existing.customerCode
+            : null,
+        reference:
+          typeof existing?.reference === "string" ? existing.reference : null,
+        startDate:
+          typeof existing?.startDate === "string" ? existing.startDate : nowIso,
+        expiryDate: nowIso,
+        createdAt:
+          typeof existing?.createdAt === "string" ? existing.createdAt : nowIso,
+        updatedAt: nowIso,
+        isAutoRenewing: false,
+      };
+
+      await subRef.set(updatedDoc);
+      await recordAdminAuditLog({
+        actor: caller,
+        targetUid: targetUser.uid,
+        targetEmail: targetUser.email ?? null,
+        action: "revoke_subscription",
+        reason,
+        metadata: {
+          previousStatus: existing?.status ?? "none",
+          previousPlanCode: existing?.planCode ?? null,
+        },
+      });
+
+      res.status(200).json({
+        success: true,
+        subscription: updatedDoc,
+      });
+    } catch (err) {
+      const code = (err as {code?: string})?.code;
+      if (code === "auth/user-not-found") {
+        res.status(404).json({error: "User not found."});
+        return;
+      }
+      logger.error("adminRevokeSubscription failed", {
+        actorUid: caller.uid,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      res.status(500).json({error: "Failed to revoke subscription."});
+    }
+  }
+);
+
+/**
+ * Returns aggregate user & subscription counts for the super-admin overview.
+ *
+ * GET /adminGetStats
+ * Requires `Authorization: Bearer <idToken>` with `superAdmin: true`.
+ */
+export const adminGetStats = onRequest(
+  {region: "us-central1", cors: true},
+  async (req, res) => {
+    if (req.method !== "GET") {
+      res.status(405).json({error: "Method not allowed"});
+      return;
+    }
+
+    const caller = await requireSuperAdmin(req, res);
+    if (!caller) return;
+
+    try {
+      let totalUsers = 0;
+      let superAdmins = 0;
+      let disabledUsers = 0;
+      let nextPageToken: string | undefined;
+
+      let activePaid = 0;
+      let activeTrial = 0;
+      let activeComped = 0;
+      let activeOwnerVip = 0;
+      let cancelledOrExpired = 0;
+      const nowMs = Date.now();
+
+      do {
+        const page = await admin.auth().listUsers(1000, nextPageToken);
+        totalUsers += page.users.length;
+        for (const u of page.users) {
+          if (u.customClaims?.superAdmin === true) superAdmins += 1;
+          if (u.disabled) disabledUsers += 1;
+        }
+
+        const subRefs = page.users.map((u) => subscriptionDocRef(u.uid));
+        const subSnaps =
+          subRefs.length > 0 ? await db.getAll(...subRefs) : [];
+
+        for (const snap of subSnaps) {
+          if (!snap.exists) continue;
+          const data = snap.data() ?? {};
+          const status = typeof data.status === "string" ? data.status : "none";
+          const tier = typeof data.tier === "string" ? data.tier : "free";
+          const planCode =
+            typeof data.planCode === "string" ? data.planCode : "";
+          const amount = typeof data.amount === "number" ? data.amount : 0;
+          const expiryMs =
+            typeof data.expiryDate === "string"
+              ? Date.parse(data.expiryDate)
+              : NaN;
+          const isUnexpired = Number.isNaN(expiryMs) || expiryMs > nowMs;
+
+          if (status === "trial" && isUnexpired && tier === "premium") {
+            activeTrial += 1;
+          } else if (status === "active" && isUnexpired && tier === "premium") {
+            if (planCode === ADMIN_OWNER_PLAN_CODE) {
+              activeOwnerVip += 1;
+            } else if (amount <= 0 || planCode.startsWith("COMP_")) {
+              activeComped += 1;
+            } else {
+              activePaid += 1;
+            }
+          } else if (status === "cancelled" || status === "expired" || !isUnexpired) {
+            cancelledOrExpired += 1;
+          }
+        }
+
+        nextPageToken = page.pageToken;
+      } while (nextPageToken);
+
+      res.status(200).json({
+        totalUsers,
+        superAdmins,
+        disabledUsers,
+        activePaid,
+        activeTrial,
+        activeComped,
+        activeOwnerVip,
+        cancelledOrExpired,
+        generatedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      logger.error("adminGetStats failed", {
+        actorUid: caller.uid,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      res.status(500).json({error: "Failed to compute admin stats."});
+    }
+  }
+);
