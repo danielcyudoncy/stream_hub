@@ -26,13 +26,20 @@ class AdminController extends GetxController {
   final RxBool isAuthorized = false.obs;
   final RxBool isLoading = false.obs;
   final RxBool isLoadingMore = false.obs;
+  final RxBool isLoadingLogs = false.obs;
+  final RxBool isLoadingMoreLogs = false.obs;
+  final RxBool hasMoreLogs = false.obs;
   final RxBool isMutating = false.obs;
+  final RxInt selectedTabIndex = 0.obs;
   final RxString errorMessage = ''.obs;
+  final RxString logsErrorMessage = ''.obs;
   final RxString searchQuery = ''.obs;
 
   final Rxn<AdminStats> stats = Rxn<AdminStats>();
   final RxList<AdminUserRecord> users = <AdminUserRecord>[].obs;
+  final RxList<AdminAuditLogEntry> auditLogs = <AdminAuditLogEntry>[].obs;
   final RxnString nextPageToken = RxnString();
+  Object? _lastAuditDoc;
 
   List<AdminUserRecord> get filteredUsers {
     final query = searchQuery.value.trim().toLowerCase();
@@ -63,6 +70,13 @@ class AdminController extends GetxController {
     await refreshAll();
   }
 
+  void selectTab(int index) {
+    selectedTabIndex.value = index;
+    if (index == 1 && auditLogs.isEmpty && !isLoadingLogs.value) {
+      loadAuditLogs();
+    }
+  }
+
   Future<void> refreshAll() async {
     if (!isAuthorized.value) return;
     isLoading.value = true;
@@ -76,6 +90,9 @@ class AdminController extends GetxController {
       final page = results[1] as AdminUsersPage;
       users.assignAll(page.users);
       nextPageToken.value = page.nextPageToken;
+      if (selectedTabIndex.value == 1 || auditLogs.isNotEmpty) {
+        await loadAuditLogs();
+      }
     } on ApplicationException catch (e) {
       errorMessage.value = e.message;
     } catch (e) {
@@ -83,6 +100,44 @@ class AdminController extends GetxController {
       errorMessage.value = 'Failed to load admin dashboard data.';
     } finally {
       isLoading.value = false;
+    }
+  }
+
+  Future<void> loadAuditLogs() async {
+    if (!isAuthorized.value) return;
+    isLoadingLogs.value = true;
+    logsErrorMessage.value = '';
+    try {
+      final page = await _repository.fetchAuditLogs(limit: 50);
+      auditLogs.assignAll(page.logs);
+      _lastAuditDoc = page.lastDocument;
+      hasMoreLogs.value = page.hasMore;
+    } on ApplicationException catch (e) {
+      logsErrorMessage.value = e.message;
+    } catch (e) {
+      _logger.error('Failed to load audit logs', tag: 'AdminController', error: e);
+      logsErrorMessage.value = 'Failed to load audit logs.';
+    } finally {
+      isLoadingLogs.value = false;
+    }
+  }
+
+  Future<void> loadMoreAuditLogs() async {
+    final cursor = _lastAuditDoc;
+    if (!hasMoreLogs.value || cursor == null || isLoadingMoreLogs.value) return;
+    isLoadingMoreLogs.value = true;
+    try {
+      final page = await _repository.fetchAuditLogs(limit: 50, startAfter: cursor);
+      auditLogs.addAll(page.logs);
+      _lastAuditDoc = page.lastDocument;
+      hasMoreLogs.value = page.hasMore;
+    } on ApplicationException catch (e) {
+      _showError(e.message);
+    } catch (e) {
+      _logger.error('Failed to load more audit logs', tag: 'AdminController', error: e);
+      _showError('Failed to load more audit logs.');
+    } finally {
+      isLoadingMoreLogs.value = false;
     }
   }
 
@@ -121,6 +176,9 @@ class AdminController extends GetxController {
       );
       _replaceUserSubscription(user.uid, updatedSub);
       await _refreshStatsQuietly();
+      if (auditLogs.isNotEmpty) {
+        await loadAuditLogs();
+      }
       Get.snackbar(
         'Access Granted',
         'Updated ${user.displayLabel} to ${updatedSub.planName}.',
@@ -151,6 +209,9 @@ class AdminController extends GetxController {
       );
       _replaceUserSubscription(user.uid, updatedSub);
       await _refreshStatsQuietly();
+      if (auditLogs.isNotEmpty) {
+        await loadAuditLogs();
+      }
       Get.snackbar(
         'Access Revoked',
         'Revoked premium access for ${user.displayLabel}.',

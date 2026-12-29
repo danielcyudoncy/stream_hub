@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:get/get.dart';
 import '../../../core/errors/exceptions.dart';
 import '../../../core/logging/logging_service.dart';
@@ -117,6 +119,91 @@ class AdminRemoteService extends GetxService {
       );
     }
     return AdminUserSubscription.fromJson(rawSub);
+  }
+
+  Future<AdminAuditLogsPage> fetchAuditLogs({
+    int limit = 50,
+    Object? startAfter,
+  }) async {
+    if (Firebase.apps.isEmpty) {
+      throw const NetworkException(
+        message: 'Firebase is not initialized.',
+      );
+    }
+
+    try {
+      Query<Map<String, dynamic>> query = FirebaseFirestore.instance
+          .collection('admin_audit_logs')
+          .orderBy('createdAt', descending: true)
+          .limit(limit);
+
+      if (startAfter is DocumentSnapshot<Map<String, dynamic>>) {
+        query = query.startAfterDocument(startAfter);
+      }
+
+      final snapshot = await query.get();
+      final logs = snapshot.docs.map((doc) {
+        final data = doc.data();
+        final rawCreatedAt = data['createdAt'];
+        DateTime? createdAt;
+        if (rawCreatedAt is Timestamp) {
+          createdAt = rawCreatedAt.toDate();
+        } else if (rawCreatedAt is String) {
+          createdAt = DateTime.tryParse(rawCreatedAt);
+        }
+
+        final rawMetadata = data['metadata'];
+        final metadata = rawMetadata is Map<String, dynamic>
+            ? rawMetadata
+            : const <String, dynamic>{};
+
+        return AdminAuditLogEntry(
+          id: doc.id,
+          actorUid: data['actorUid'] as String? ?? 'unknown',
+          actorEmail: data['actorEmail'] as String?,
+          targetUid: data['targetUid'] as String? ?? 'unknown',
+          targetEmail: data['targetEmail'] as String?,
+          action: data['action'] as String? ?? 'unknown',
+          reason: data['reason'] as String?,
+          source: data['source'] as String? ?? 'unknown',
+          createdAt: createdAt,
+          metadata: metadata,
+        );
+      }).toList(growable: false);
+
+      return AdminAuditLogsPage(
+        logs: logs,
+        lastDocument: snapshot.docs.isNotEmpty ? snapshot.docs.last : null,
+        hasMore: snapshot.docs.length >= limit,
+      );
+    } on FirebaseException catch (e) {
+      _logger.warning(
+        'Failed to fetch admin audit logs',
+        tag: 'AdminRemoteService',
+        error: e,
+      );
+      if (e.code == 'permission-denied') {
+        throw const AuthenticationException(
+          message: 'Super admin privileges required to read audit logs.',
+          code: 'permission-denied',
+        );
+      }
+      throw NetworkException(
+        message: e.message ?? 'Could not load audit logs.',
+        code: e.code,
+        originalError: e,
+      );
+    } catch (e) {
+      _logger.error(
+        'Unexpected error fetching admin audit logs',
+        tag: 'AdminRemoteService',
+        error: e,
+      );
+      throw NetworkException(
+        message: 'Could not load audit logs.',
+        originalError: e,
+      );
+    }
   }
 
   Future<Map<String, dynamic>> _sendRequest({

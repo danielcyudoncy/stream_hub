@@ -4,6 +4,7 @@ import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/empty_view.dart';
+import '../../../shared/widgets/tv_focusable.dart';
 import '../controllers/admin_controller.dart';
 import '../models/admin_models.dart';
 
@@ -20,10 +21,17 @@ class AdminPage extends GetView<AdminController> {
         actions: [
           Obx(() {
             if (!controller.isAuthorized.value) return const SizedBox.shrink();
-            return IconButton(
-              icon: const Icon(Icons.refresh),
-              tooltip: 'Refresh',
-              onPressed: controller.isLoading.value ? null : controller.refreshAll,
+            return Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.xs),
+              child: TvFocusable(
+                borderRadius: BorderRadius.circular(999),
+                scale: 1.08,
+                onTap: controller.isLoading.value ? null : controller.refreshAll,
+                child: const Padding(
+                  padding: EdgeInsets.all(AppSpacing.xs),
+                  child: Icon(Icons.refresh),
+                ),
+              ),
             );
           }),
         ],
@@ -50,91 +58,130 @@ class AdminPage extends GetView<AdminController> {
           child: ListView(
             padding: const EdgeInsets.all(AppSpacing.md),
             children: [
-              if (controller.errorMessage.value.isNotEmpty) ...[
-                _ErrorBanner(
-                  message: controller.errorMessage.value,
-                  onRetry: controller.refreshAll,
-                ),
-                AppSpacing.heightMD,
-              ],
               _StatsSection(stats: controller.stats.value),
-              AppSpacing.heightLG,
-              TextField(
-                onChanged: (value) => controller.searchQuery.value = value,
-                decoration: InputDecoration(
-                  hintText: 'Search users by email, name, or UID',
-                  prefixIcon: const Icon(Icons.search),
-                  border: OutlineInputBorder(
-                    borderRadius: AppRadius.medium,
-                  ),
-                  isDense: true,
-                ),
+              AppSpacing.heightMD,
+              _AdminTabBar(
+                selectedIndex: controller.selectedTabIndex.value,
+                usersCount: controller.users.length,
+                logsCount: controller.auditLogs.length,
+                onSelect: controller.selectTab,
               ),
               AppSpacing.heightMD,
-              Obx(() {
-                final list = controller.filteredUsers;
-                if (list.isEmpty) {
-                  return AppCard(
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppSpacing.lg),
-                      child: Center(
-                        child: Text(
-                          controller.searchQuery.value.trim().isEmpty
-                              ? 'No users found.'
-                              : 'No users match "${controller.searchQuery.value.trim()}".',
-                          style: TextStyle(color: colorScheme.onSurfaceVariant),
-                        ),
-                      ),
-                    ),
-                  );
-                }
-
-                return Column(
-                  children: [
-                    for (final user in list) ...[
-                      _UserTile(
-                        user: user,
-                        isMutating: controller.isMutating.value,
-                        onGrant: (grantType, days) => _confirmGrant(
-                          context,
-                          user: user,
-                          grantType: grantType,
-                          days: days,
-                        ),
-                        onRevoke: () => _confirmRevoke(context, user: user),
-                      ),
-                      AppSpacing.heightXS,
-                    ],
-                  ],
-                );
-              }),
-              Obx(() {
-                final hasMore = controller.nextPageToken.value != null;
-                if (!hasMore) return const SizedBox.shrink();
-                return Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-                  child: Center(
-                    child: OutlinedButton.icon(
-                      onPressed: controller.isLoadingMore.value
-                          ? null
-                          : controller.loadMoreUsers,
-                      icon: controller.isLoadingMore.value
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.expand_more),
-                      label: const Text('Load More Users'),
-                    ),
-                  ),
-                );
-              }),
+              if (controller.selectedTabIndex.value == 0)
+                _UsersTabBody(
+                  controller: controller,
+                  colorScheme: colorScheme,
+                  onManageUser: (user) => _showManageUserDialog(context, user: user),
+                )
+              else
+                _AuditLogsTabBody(
+                  controller: controller,
+                  colorScheme: colorScheme,
+                ),
             ],
           ),
         );
       }),
     );
+  }
+
+  Future<void> _showManageUserDialog(
+    BuildContext context, {
+    required AdminUserRecord user,
+  }) async {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isPremium = user.subscription?.isPremiumActive ?? false;
+
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(user.displayLabel),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (user.email != null && user.email != user.displayLabel)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+                  child: Text(
+                    user.email!,
+                    style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                  ),
+                ),
+              _DialogActionTile(
+                autofocus: true,
+                icon: Icons.all_inclusive,
+                label: 'Grant Lifetime Premium',
+                onTap: () => Navigator.of(ctx).pop('lifetime'),
+              ),
+              AppSpacing.heightXS,
+              _DialogActionTile(
+                icon: Icons.hourglass_bottom_outlined,
+                label: 'Grant 30-Day Trial',
+                onTap: () => Navigator.of(ctx).pop('trial'),
+              ),
+              AppSpacing.heightXS,
+              _DialogActionTile(
+                icon: Icons.date_range_outlined,
+                label: 'Grant Custom Days…',
+                onTap: () => Navigator.of(ctx).pop('days'),
+              ),
+              AppSpacing.heightXS,
+              _DialogActionTile(
+                icon: Icons.workspace_premium_outlined,
+                label: 'Grant Owner Lifetime VIP',
+                onTap: () => Navigator.of(ctx).pop('owner_vip'),
+              ),
+              if (isPremium) ...[
+                AppSpacing.heightSM,
+                const Divider(),
+                AppSpacing.heightXS,
+                _DialogActionTile(
+                  icon: Icons.block_outlined,
+                  label: 'Revoke Access',
+                  color: colorScheme.error,
+                  onTap: () => Navigator.of(ctx).pop('revoke'),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TvFocusable(
+            borderRadius: AppRadius.small,
+            scale: 1.04,
+            onTap: () => Navigator.of(ctx).pop(),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Text('Close'),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (!context.mounted || action == null) return;
+    switch (action) {
+      case 'lifetime':
+        await _confirmGrant(context, user: user, grantType: AdminGrantType.lifetime);
+        break;
+      case 'trial':
+        await _confirmGrant(context, user: user, grantType: AdminGrantType.trial);
+        break;
+      case 'days':
+        await _confirmGrant(context, user: user, grantType: AdminGrantType.days);
+        break;
+      case 'owner_vip':
+        await _confirmGrant(context, user: user, grantType: AdminGrantType.ownerVip);
+        break;
+      case 'revoke':
+        await _confirmRevoke(context, user: user);
+        break;
+    }
   }
 
   Future<void> _confirmGrant(
@@ -165,6 +212,7 @@ class AdminPage extends GetView<AdminController> {
             child: const Text('Cancel'),
           ),
           FilledButton(
+            autofocus: true,
             onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Grant'),
           ),
@@ -229,6 +277,7 @@ class AdminPage extends GetView<AdminController> {
         ),
         actions: [
           TextButton(
+            autofocus: true,
             onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('Cancel'),
           ),
@@ -245,6 +294,424 @@ class AdminPage extends GetView<AdminController> {
     );
     if (confirmed != true) return;
     await controller.revokeSubscription(user: user);
+  }
+}
+
+class _AdminTabBar extends StatelessWidget {
+  final int selectedIndex;
+  final int usersCount;
+  final int logsCount;
+  final ValueChanged<int> onSelect;
+
+  const _AdminTabBar({
+    required this.selectedIndex,
+    required this.usersCount,
+    required this.logsCount,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _TabPill(
+            autofocus: true,
+            icon: Icons.people_outline,
+            label: 'Users ($usersCount)',
+            selected: selectedIndex == 0,
+            onTap: () => onSelect(0),
+          ),
+        ),
+        AppSpacing.widthSM,
+        Expanded(
+          child: _TabPill(
+            icon: Icons.history_outlined,
+            label: logsCount > 0 ? 'Audit Logs ($logsCount)' : 'Audit Logs',
+            selected: selectedIndex == 1,
+            onTap: () => onSelect(1),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TabPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final bool autofocus;
+  final VoidCallback onTap;
+
+  const _TabPill({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.autofocus = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final bg = selected
+        ? colorScheme.primaryContainer
+        : colorScheme.surfaceContainerHighest.withValues(alpha: 0.6);
+    final fg = selected
+        ? colorScheme.onPrimaryContainer
+        : colorScheme.onSurfaceVariant;
+
+    return TvFocusable(
+      autofocus: autofocus,
+      scale: 1.03,
+      borderRadius: AppRadius.medium,
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: AppRadius.medium,
+          border: Border.all(
+            color: selected
+                ? colorScheme.primary.withValues(alpha: 0.6)
+                : Colors.transparent,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 18, color: fg),
+            AppSpacing.widthXS,
+            Flexible(
+              child: Text(
+                label,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: fg,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _UsersTabBody extends StatelessWidget {
+  final AdminController controller;
+  final ColorScheme colorScheme;
+  final ValueChanged<AdminUserRecord> onManageUser;
+
+  const _UsersTabBody({
+    required this.controller,
+    required this.colorScheme,
+    required this.onManageUser,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (controller.errorMessage.value.isNotEmpty) ...[
+          _ErrorBanner(
+            message: controller.errorMessage.value,
+            onRetry: controller.refreshAll,
+          ),
+          AppSpacing.heightMD,
+        ],
+        TextField(
+          onChanged: (value) => controller.searchQuery.value = value,
+          decoration: InputDecoration(
+            hintText: 'Search users by email, name, or UID',
+            prefixIcon: const Icon(Icons.search),
+            border: OutlineInputBorder(
+              borderRadius: AppRadius.medium,
+            ),
+            isDense: true,
+          ),
+        ),
+        AppSpacing.heightMD,
+        Obx(() {
+          final list = controller.filteredUsers;
+          if (list.isEmpty) {
+            return AppCard(
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: Center(
+                  child: Text(
+                    controller.searchQuery.value.trim().isEmpty
+                        ? 'No users found.'
+                        : 'No users match "${controller.searchQuery.value.trim()}".',
+                    style: TextStyle(color: colorScheme.onSurfaceVariant),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          return Column(
+            children: [
+              for (final user in list) ...[
+                _UserTile(
+                  user: user,
+                  isMutating: controller.isMutating.value,
+                  onTap: () => onManageUser(user),
+                ),
+                AppSpacing.heightXS,
+              ],
+            ],
+          );
+        }),
+        Obx(() {
+          final hasMore = controller.nextPageToken.value != null;
+          if (!hasMore) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+            child: Center(
+              child: TvFocusable(
+                scale: 1.04,
+                borderRadius: AppRadius.medium,
+                onTap: controller.isLoadingMore.value
+                    ? null
+                    : controller.loadMoreUsers,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  decoration: BoxDecoration(
+                    borderRadius: AppRadius.medium,
+                    border: Border.all(color: colorScheme.outlineVariant),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (controller.isLoadingMore.value)
+                        const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      else
+                        const Icon(Icons.expand_more, size: 18),
+                      AppSpacing.widthXS,
+                      const Text('Load More Users'),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+class _AuditLogsTabBody extends StatelessWidget {
+  final AdminController controller;
+  final ColorScheme colorScheme;
+
+  const _AuditLogsTabBody({
+    required this.controller,
+    required this.colorScheme,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      if (controller.isLoadingLogs.value && controller.auditLogs.isEmpty) {
+        return const Padding(
+          padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+          child: Center(child: CircularProgressIndicator()),
+        );
+      }
+
+      if (controller.logsErrorMessage.value.isNotEmpty) {
+        return _ErrorBanner(
+          message: controller.logsErrorMessage.value,
+          onRetry: controller.loadAuditLogs,
+        );
+      }
+
+      final logs = controller.auditLogs;
+      if (logs.isEmpty) {
+        return AppCard(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: Center(
+              child: Text(
+                'No audit log entries recorded yet.',
+                style: TextStyle(color: colorScheme.onSurfaceVariant),
+              ),
+            ),
+          ),
+        );
+      }
+
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final entry in logs) ...[
+            _AuditLogTile(entry: entry),
+            AppSpacing.heightXS,
+          ],
+          if (controller.hasMoreLogs.value)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+              child: Center(
+                child: TvFocusable(
+                  scale: 1.04,
+                  borderRadius: AppRadius.medium,
+                  onTap: controller.isLoadingMoreLogs.value
+                      ? null
+                      : controller.loadMoreAuditLogs,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                    decoration: BoxDecoration(
+                      borderRadius: AppRadius.medium,
+                      border: Border.all(color: colorScheme.outlineVariant),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (controller.isLoadingMoreLogs.value)
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        else
+                          const Icon(Icons.expand_more, size: 18),
+                        AppSpacing.widthXS,
+                        const Text('Load More Logs'),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    });
+  }
+}
+
+class _AuditLogTile extends StatelessWidget {
+  final AdminAuditLogEntry entry;
+
+  const _AuditLogTile({required this.entry});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isRevoke = entry.action.contains('revoke');
+    final accent = isRevoke ? colorScheme.error : Colors.green;
+    final timestamp = entry.createdAt != null
+        ? entry.createdAt!.toLocal().toString().split('.').first
+        : 'Pending timestamp';
+
+    return TvFocusable(
+      scale: 1.015,
+      borderRadius: AppRadius.medium,
+      showFocusDecoration: true,
+      onTap: () {},
+      child: AppCard(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _StatusChip(label: entry.actionLabel, color: accent),
+                  _StatusChip(label: entry.source, color: colorScheme.outline),
+                ],
+              ),
+              AppSpacing.heightXS,
+              Text(
+                'Target: ${entry.targetLabel}',
+                style: Theme.of(context)
+                    .textTheme
+                    .bodyMedium
+                    ?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              Text(
+                'By: ${entry.actorLabel}',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+              ),
+              if (entry.reason != null && entry.reason!.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    'Reason: ${entry.reason}',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+              const SizedBox(height: 4),
+              Text(
+                timestamp,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DialogActionTile extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color? color;
+  final bool autofocus;
+  final VoidCallback onTap;
+
+  const _DialogActionTile({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.color,
+    this.autofocus = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveColor = color ?? Theme.of(context).colorScheme.onSurface;
+    return TvFocusable(
+      autofocus: autofocus,
+      scale: 1.03,
+      borderRadius: AppRadius.medium,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: effectiveColor),
+            AppSpacing.widthSM,
+            Expanded(
+              child: Text(
+                label,
+                style: Theme.of(context)
+                    .textTheme
+                    .bodyMedium
+                    ?.copyWith(color: effectiveColor, fontWeight: FontWeight.w500),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -319,14 +786,12 @@ class _StatsSection extends StatelessWidget {
 class _UserTile extends StatelessWidget {
   final AdminUserRecord user;
   final bool isMutating;
-  final void Function(AdminGrantType grantType, int? days) onGrant;
-  final VoidCallback onRevoke;
+  final VoidCallback onTap;
 
   const _UserTile({
     required this.user,
     required this.isMutating,
-    required this.onGrant,
-    required this.onRevoke,
+    required this.onTap,
   });
 
   @override
@@ -342,132 +807,89 @@ class _UserTile extends StatelessWidget {
                 ? 'Cancelled'
                 : 'Free';
 
-    return AppCard(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            CircleAvatar(
-              backgroundColor: isPremium
-                  ? colorScheme.primaryContainer
-                  : colorScheme.surfaceContainerHighest,
-              child: Icon(
-                user.isSuperAdmin
-                    ? Icons.shield_outlined
-                    : (isPremium ? Icons.star_outline : Icons.person_outline),
-                color: isPremium
-                    ? colorScheme.onPrimaryContainer
-                    : colorScheme.onSurfaceVariant,
+    return TvFocusable(
+      scale: 1.02,
+      borderRadius: AppRadius.medium,
+      onTap: isMutating ? null : onTap,
+      child: AppCard(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CircleAvatar(
+                backgroundColor: isPremium
+                    ? colorScheme.primaryContainer
+                    : colorScheme.surfaceContainerHighest,
+                child: Icon(
+                  user.isSuperAdmin
+                      ? Icons.shield_outlined
+                      : (isPremium ? Icons.star_outline : Icons.person_outline),
+                  color: isPremium
+                      ? colorScheme.onPrimaryContainer
+                      : colorScheme.onSurfaceVariant,
+                ),
               ),
-            ),
-            AppSpacing.widthMD,
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    spacing: AppSpacing.xs,
-                    runSpacing: AppSpacing.xs,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        user.displayLabel,
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w600),
-                      ),
-                      if (user.isSuperAdmin)
-                        _StatusChip(
-                          label: 'Super Admin',
-                          color: colorScheme.tertiary,
+              AppSpacing.widthMD,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: AppSpacing.xs,
+                      runSpacing: AppSpacing.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          user.displayLabel,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w600),
                         ),
-                      _StatusChip(
-                        label: badgeLabel,
-                        color: isPremium
-                            ? Colors.green
-                            : colorScheme.outline,
+                        if (user.isSuperAdmin)
+                          _StatusChip(
+                            label: 'Super Admin',
+                            color: colorScheme.tertiary,
+                          ),
+                        _StatusChip(
+                          label: badgeLabel,
+                          color: isPremium ? Colors.green : colorScheme.outline,
+                        ),
+                      ],
+                    ),
+                    if (user.email != null && user.email != user.displayLabel) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        user.email!,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
                       ),
                     ],
-                  ),
-                  if (user.email != null && user.email != user.displayLabel) ...[
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 4),
                     Text(
-                      user.email!,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                    ),
-                  ],
-                  const SizedBox(height: 4),
-                  Text(
-                    'UID: ${user.uid}',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                  ),
-                  if (user.lastSignInAt != null)
-                    Text(
-                      'Last sign-in: ${user.lastSignInAt}',
+                      'UID: ${user.uid}',
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
                           ),
                     ),
-                ],
+                    if (user.lastSignInAt != null)
+                      Text(
+                        'Last sign-in: ${user.lastSignInAt}',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                      ),
+                  ],
+                ),
               ),
-            ),
-            PopupMenuButton<String>(
-              enabled: !isMutating,
-              tooltip: 'Manage access',
-              onSelected: (value) {
-                switch (value) {
-                  case 'lifetime':
-                    onGrant(AdminGrantType.lifetime, null);
-                    break;
-                  case 'owner_vip':
-                    onGrant(AdminGrantType.ownerVip, null);
-                    break;
-                  case 'trial':
-                    onGrant(AdminGrantType.trial, null);
-                    break;
-                  case 'days':
-                    onGrant(AdminGrantType.days, null);
-                    break;
-                  case 'revoke':
-                    onRevoke();
-                    break;
-                }
-              },
-              itemBuilder: (context) => [
-                const PopupMenuItem(
-                  value: 'lifetime',
-                  child: Text('Grant Lifetime Premium'),
-                ),
-                const PopupMenuItem(
-                  value: 'trial',
-                  child: Text('Grant 30-Day Trial'),
-                ),
-                const PopupMenuItem(
-                  value: 'days',
-                  child: Text('Grant Custom Days…'),
-                ),
-                const PopupMenuItem(
-                  value: 'owner_vip',
-                  child: Text('Grant Owner Lifetime VIP'),
-                ),
-                if (isPremium) const PopupMenuDivider(),
-                if (isPremium)
-                  PopupMenuItem(
-                    value: 'revoke',
-                    child: Text(
-                      'Revoke Access',
-                      style: TextStyle(color: colorScheme.error),
-                    ),
-                  ),
-              ],
-            ),
-          ],
+              Icon(
+                Icons.chevron_right,
+                color: colorScheme.onSurfaceVariant,
+              ),
+            ],
+          ),
         ),
       ),
     );

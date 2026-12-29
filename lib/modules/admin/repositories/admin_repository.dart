@@ -36,4 +36,13 @@ class AdminRepository {
         uid: uid,
         reason: reason,
       );
+
+  Future<AdminAuditLogsPage> fetchAuditLogs({
+    int limit = 50,
+    Object? startAfter,
+  }) =>
+      _remoteService.fetchAuditLogs(
+        limit: limit,
+        startAfter: startAfter,
+      );
 }

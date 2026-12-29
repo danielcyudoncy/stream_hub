@@ -184,3 +184,72 @@ class AdminUsersPage {
     this.nextPageToken,
   });
 }
+
+@immutable
+class AdminAuditLogEntry {
+  final String id;
+  final String actorUid;
+  final String? actorEmail;
+  final String targetUid;
+  final String? targetEmail;
+  final String action;
+  final String? reason;
+  final String source;
+  final DateTime? createdAt;
+  final Map<String, dynamic> metadata;
+
+  const AdminAuditLogEntry({
+    required this.id,
+    required this.actorUid,
+    this.actorEmail,
+    required this.targetUid,
+    this.targetEmail,
+    required this.action,
+    this.reason,
+    required this.source,
+    this.createdAt,
+    this.metadata = const {},
+  });
+
+  String get actorLabel {
+    if (actorEmail != null && actorEmail!.trim().isNotEmpty) {
+      return actorEmail!.trim();
+    }
+    return actorUid;
+  }
+
+  String get targetLabel {
+    if (targetEmail != null && targetEmail!.trim().isNotEmpty) {
+      return targetEmail!.trim();
+    }
+    return targetUid;
+  }
+
+  String get actionLabel {
+    switch (action) {
+      case 'grant_subscription':
+        return 'Granted Subscription';
+      case 'revoke_subscription':
+        return 'Revoked Subscription';
+      case 'grant_super_admin':
+        return 'Granted Super Admin';
+      case 'revoke_super_admin':
+        return 'Revoked Super Admin';
+      default:
+        return action.replaceAll('_', ' ');
+    }
+  }
+}
+
+@immutable
+class AdminAuditLogsPage {
+  final List<AdminAuditLogEntry> logs;
+  final Object? lastDocument;
+  final bool hasMore;
+
+  const AdminAuditLogsPage({
+    required this.logs,
+    this.lastDocument,
+    required this.hasMore,
+  });
+}
