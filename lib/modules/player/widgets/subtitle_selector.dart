@@ -1,6 +1,7 @@
 // ignore_for_file: deprecated_member_use
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:stream_hub/core/media/player/player_settings.dart';
 import 'package:stream_hub/core/theme/app_spacing.dart';
 import 'package:stream_hub/core/theme/app_typography.dart';
@@ -241,14 +242,10 @@ class SubtitleSizePicker extends StatelessWidget {
                 style: AppTypography.getCaption(color: colorScheme.onSurfaceVariant),
               ),
               Expanded(
-                child: Slider(
+                child: _KeyboardFriendlySubtitleSlider(
                   value: clamped,
                   min: PlayerSettings.minSubtitleFontSize,
                   max: PlayerSettings.maxSubtitleFontSize,
-                  divisions: (PlayerSettings.maxSubtitleFontSize -
-                          PlayerSettings.minSubtitleFontSize)
-                      .round(),
-                  label: '${clamped.round()} px',
                   onChanged: onChanged,
                 ),
               ),
@@ -287,6 +284,91 @@ class SubtitleSizePicker extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _KeyboardFriendlySubtitleSlider extends StatefulWidget {
+  final double value;
+  final double min;
+  final double max;
+  final ValueChanged<double> onChanged;
+
+  const _KeyboardFriendlySubtitleSlider({
+    required this.value,
+    required this.min,
+    required this.max,
+    required this.onChanged,
+  });
+
+  @override
+  State<_KeyboardFriendlySubtitleSlider> createState() =>
+      _KeyboardFriendlySubtitleSliderState();
+}
+
+class _KeyboardFriendlySubtitleSliderState
+    extends State<_KeyboardFriendlySubtitleSlider> {
+  late final FocusNode _focusNode;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode = FocusNode(
+      debugLabel: 'SubtitleSizeSlider',
+      onKeyEvent: _handleKeyEvent,
+    );
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final scope = FocusScope.of(node.context ?? context);
+
+    if (key == LogicalKeyboardKey.arrowDown) {
+      scope.focusInDirection(TraversalDirection.down);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      scope.focusInDirection(TraversalDirection.up);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      if (widget.value <= widget.min) {
+        scope.focusInDirection(TraversalDirection.left);
+        return KeyEventResult.handled;
+      }
+      widget.onChanged((widget.value - 1.0).clamp(widget.min, widget.max));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      if (widget.value >= widget.max) {
+        scope.focusInDirection(TraversalDirection.right);
+        return KeyEventResult.handled;
+      }
+      widget.onChanged((widget.value + 1.0).clamp(widget.min, widget.max));
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Slider(
+      focusNode: _focusNode,
+      value: widget.value,
+      min: widget.min,
+      max: widget.max,
+      divisions: (widget.max - widget.min).round(),
+      label: '${widget.value.round()} px',
+      onChanged: widget.onChanged,
     );
   }
 }

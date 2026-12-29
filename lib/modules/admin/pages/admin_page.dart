@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import '../../../core/theme/app_radius.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../shared/widgets/app_card.dart';
 import '../../../shared/widgets/empty_view.dart';
 import '../../../shared/widgets/tv_focusable.dart';
+import '../../../shared/widgets/tv_navigation_region.dart';
+import '../../../core/services/tv_navigation_service.dart';
 import '../controllers/admin_controller.dart';
 import '../models/admin_models.dart';
 
@@ -17,6 +20,17 @@ class AdminPage extends GetView<AdminController> {
 
     return Scaffold(
       appBar: AppBar(
+        leading: Navigator.of(context).canPop()
+            ? Padding(
+                padding: const EdgeInsets.all(AppSpacing.xs),
+                child: TvFocusable(
+                  borderRadius: BorderRadius.circular(999),
+                  scale: 1.08,
+                  onTap: () => Navigator.of(context).maybePop(),
+                  child: const Center(child: Icon(Icons.arrow_back)),
+                ),
+              )
+            : null,
         title: const Text('Super Admin Console'),
         actions: [
           Obx(() {
@@ -53,32 +67,36 @@ class AdminPage extends GetView<AdminController> {
           return const Center(child: CircularProgressIndicator());
         }
 
-        return RefreshIndicator(
-          onRefresh: controller.refreshAll,
-          child: ListView(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            children: [
-              _StatsSection(stats: controller.stats.value),
-              AppSpacing.heightMD,
-              _AdminTabBar(
-                selectedIndex: controller.selectedTabIndex.value,
-                usersCount: controller.users.length,
-                logsCount: controller.auditLogs.length,
-                onSelect: controller.selectTab,
-              ),
-              AppSpacing.heightMD,
-              if (controller.selectedTabIndex.value == 0)
-                _UsersTabBody(
-                  controller: controller,
-                  colorScheme: colorScheme,
-                  onManageUser: (user) => _showManageUserDialog(context, user: user),
-                )
-              else
-                _AuditLogsTabBody(
-                  controller: controller,
-                  colorScheme: colorScheme,
+        return TvNavigationRegion(
+          regionId: 'admin_console_body',
+          type: TvFocusRegionType.content,
+          child: RefreshIndicator(
+            onRefresh: controller.refreshAll,
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              children: [
+                _StatsSection(stats: controller.stats.value),
+                AppSpacing.heightMD,
+                _AdminTabBar(
+                  selectedIndex: controller.selectedTabIndex.value,
+                  usersCount: controller.users.length,
+                  logsCount: controller.auditLogs.length,
+                  onSelect: controller.selectTab,
                 ),
-            ],
+                AppSpacing.heightMD,
+                if (controller.selectedTabIndex.value == 0)
+                  _UsersTabBody(
+                    controller: controller,
+                    colorScheme: colorScheme,
+                    onManageUser: (user) => _showManageUserDialog(context, user: user),
+                  )
+                else
+                  _AuditLogsTabBody(
+                    controller: controller,
+                    colorScheme: colorScheme,
+                  ),
+              ],
+            ),
           ),
         );
       }),
@@ -424,16 +442,8 @@ class _UsersTabBody extends StatelessWidget {
           ),
           AppSpacing.heightMD,
         ],
-        TextField(
+        _DpadSearchField(
           onChanged: (value) => controller.searchQuery.value = value,
-          decoration: InputDecoration(
-            hintText: 'Search users by email, name, or UID',
-            prefixIcon: const Icon(Icons.search),
-            border: OutlineInputBorder(
-              borderRadius: AppRadius.medium,
-            ),
-            isDense: true,
-          ),
         ),
         AppSpacing.heightMD,
         Obx(() {
@@ -922,6 +932,64 @@ class _StatusChip extends StatelessWidget {
   }
 }
 
+class _DpadSearchField extends StatefulWidget {
+  final ValueChanged<String> onChanged;
+
+  const _DpadSearchField({required this.onChanged});
+
+  @override
+  State<_DpadSearchField> createState() => _DpadSearchFieldState();
+}
+
+class _DpadSearchFieldState extends State<_DpadSearchField> {
+  late final FocusNode _focusNode;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode = FocusNode(
+      debugLabel: 'AdminSearchField',
+      onKeyEvent: (node, event) {
+        if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+          return KeyEventResult.ignored;
+        }
+        final scope = FocusScope.of(node.context ?? context);
+        if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+          scope.focusInDirection(TraversalDirection.down);
+          return KeyEventResult.handled;
+        }
+        if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+          scope.focusInDirection(TraversalDirection.up);
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      focusNode: _focusNode,
+      onChanged: widget.onChanged,
+      decoration: InputDecoration(
+        hintText: 'Search users by email, name, or UID',
+        prefixIcon: const Icon(Icons.search),
+        border: OutlineInputBorder(
+          borderRadius: AppRadius.medium,
+        ),
+        isDense: true,
+      ),
+    );
+  }
+}
+
 class _ErrorBanner extends StatelessWidget {
   final String message;
   final VoidCallback onRetry;
@@ -947,9 +1015,20 @@ class _ErrorBanner extends StatelessWidget {
               style: TextStyle(color: colorScheme.onErrorContainer),
             ),
           ),
-          TextButton(
-            onPressed: onRetry,
-            child: const Text('Retry'),
+          TvFocusable(
+            borderRadius: AppRadius.small,
+            scale: 1.04,
+            onTap: onRetry,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Text(
+                'Retry',
+                style: TextStyle(
+                  color: colorScheme.onErrorContainer,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
           ),
         ],
       ),
