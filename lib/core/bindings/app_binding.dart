@@ -165,11 +165,23 @@ class AppBinding extends Bindings {
     Box? favBox;
     try {
       favBox = databaseService.favoritesBox;
-    } catch (_) {}
+    } catch (e) {
+      loggingService.warning(
+        'Favorites Hive box unavailable during AppBinding init',
+        tag: 'AppBinding',
+        error: e,
+      );
+    }
     Box? historyBox;
     try {
       historyBox = databaseService.historyBox;
-    } catch (_) {}
+    } catch (e) {
+      loggingService.warning(
+        'History Hive box unavailable during AppBinding init',
+        tag: 'AppBinding',
+        error: e,
+      );
+    }
 
     Get.put<HistoryService>(
       HistoryService(logger: loggingService, box: historyBox),
