@@ -44,14 +44,14 @@
     },
     "apk_file_size": {
       "defaultValue": {
-        "value": "61306679"
+        "value": "61443297"
       },
       "description": "Exact byte size of the release APK for dynamic UI display and download progress.",
       "valueType": "NUMBER"
     },
     "apk_sha256": {
       "defaultValue": {
-        "value": "f825c384e8a341bd021d8e1fd597894bcff4399989263c057fa374bad76815f2"
+        "value": "30995133a5bf37a34f9dc4bd5c2af726f138cca879371f099271606434f1f072"
       },
       "description": "SHA-256 hex digest of the release APK verified before installation.",
       "valueType": "STRING"
@@ -65,7 +65,7 @@
     },
     "macos_file_size": {
       "defaultValue": {
-        "value": "70834560"
+        "value": "70929382"
       },
       "description": "Exact byte size of the macOS DMG installer for dynamic UI display.",
       "valueType": "NUMBER"
