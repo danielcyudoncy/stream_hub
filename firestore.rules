@@ -7,10 +7,17 @@ service cloud.firestore {
     //
     // Collection: users/{userId}/subscription/{document=**}
     // Document ID: e.g., "current"
-    // Access: Owner read-only; client writes are denied (Admin SDK / Cloud Functions only).
+    // Access: Owner or superAdmin (custom claim) read-only; client writes are denied
+    //         (Admin SDK / Cloud Functions only).
     // Fields: userId, email, status, tier, planCode, planName, amount, currency,
     //         interval, subscriptionCode, customerCode, reference, startDate,
     //         expiryDate, createdAt, updatedAt, isAutoRenewing
+    //
+    // Collection: admin_audit_logs/{logId}
+    // Document ID: auto-generated log ID
+    // Access: superAdmin (custom claim) read-only; client writes are denied
+    //         (Admin SDK / Cloud Functions only).
+    // Fields: admin action metadata, actorUid, targetUid, timestamp, details
     //
     // Collection: users/{userId}/sync/{docId}
     // Document IDs: "favorites", "watch_history", "preferences"
@@ -48,6 +55,10 @@ service cloud.firestore {
 
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isSuperAdmin() {
+      return isAuthenticated() && request.auth.token.superAdmin == true;
     }
 
     function hasRequiredFields(fields) {
@@ -222,10 +233,18 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
-    // User subscription state: owners can read their verified subscription,
-    // while client writes are strictly denied (server / Admin SDK only).
+    // User subscription state: owners and superAdmins (custom claim) can read
+    // verified subscriptions, while client writes are strictly denied
+    // (server / Admin SDK only).
     match /users/{userId}/subscription/{document=**} {
-      allow read: if isOwner(userId);
+      allow read: if isOwner(userId) || isSuperAdmin();
+      allow write: if false;
+    }
+
+    // Admin audit logs: superAdmins (custom claim) can read audit entries,
+    // while client writes are strictly denied (server / Admin SDK only).
+    match /admin_audit_logs/{logId} {
+      allow read: if isSuperAdmin();
       allow write: if false;
     }
 

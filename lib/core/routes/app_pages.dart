@@ -78,6 +78,8 @@ import '../../modules/developer/pages/provider_test_page.dart';
 import '../../modules/developer/pages/stream_test_page.dart';
 import '../../modules/subscription/subscription_page.dart';
 import '../../modules/subscription/subscription_binding.dart';
+import '../../modules/admin/pages/admin_page.dart';
+import '../../modules/admin/bindings/admin_binding.dart';
 import '../../shared/widgets/empty_view.dart';
 
 class AppPages {
@@ -381,6 +383,11 @@ class AppPages {
       name: AppRoutes.subscription,
       page: () => const SubscriptionPage(),
       binding: SubscriptionBinding(),
+    ),
+    GetPage(
+      name: AppRoutes.admin,
+      page: () => const AdminPage(),
+      binding: AdminBinding(),
     ),
   ];
 }

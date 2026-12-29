@@ -15,6 +15,8 @@ class AuthService extends GetxService {
   final FirebaseService? _firebaseService = Get.isRegistered<FirebaseService>() ? Get.find<FirebaseService>() : null;
   GoogleSignIn? _googleSignIn;
 
+  final RxBool isSuperAdmin = false.obs;
+
   firebase_auth.FirebaseAuth? _auth;
   StreamSubscription<firebase_auth.User?>? _authStateSubscription;
   bool _authInitialized = false;
@@ -43,7 +45,9 @@ class AuthService extends GetxService {
       await _authStateSubscription?.cancel();
       _authStateSubscription = _auth!.authStateChanges().listen((user) {
         _logger.info('Auth state changed: ${user?.uid ?? "signed_out"}', tag: 'AuthService');
+        unawaited(refreshSuperAdminClaim());
       });
+      unawaited(refreshSuperAdminClaim());
     } catch (e) {
       _logger.error('Failed to initialize FirebaseAuth', tag: 'AuthService', error: e);
       _auth = null;
@@ -55,6 +59,46 @@ class AuthService extends GetxService {
   bool get isAuthenticated => _authInitialized && _firebaseUser != null;
 
   bool get _isReady => isFirebaseAvailable && _authInitialized && _auth != null;
+
+  /// Returns the current Firebase Auth ID token, optionally force-refreshing it.
+  Future<String?> getIdToken({bool forceRefresh = false}) async {
+    if (!_isReady) return null;
+    final user = _auth!.currentUser;
+    if (user == null) return null;
+    try {
+      return await user.getIdToken(forceRefresh);
+    } catch (e) {
+      _logger.warning('Failed to retrieve Firebase ID token', tag: 'AuthService', error: e);
+      return null;
+    }
+  }
+
+  /// Checks the signed-in user's `superAdmin` Firebase Auth custom claim and
+  /// updates [isSuperAdmin]. Never throws; defaults to `false` when unavailable.
+  Future<bool> refreshSuperAdminClaim({bool forceRefresh = false}) async {
+    if (!_isReady) {
+      isSuperAdmin.value = false;
+      return false;
+    }
+    final user = _auth!.currentUser;
+    if (user == null) {
+      isSuperAdmin.value = false;
+      return false;
+    }
+    try {
+      final tokenResult = await user.getIdTokenResult(forceRefresh);
+      final claimValue = tokenResult.claims?['superAdmin'] == true;
+      isSuperAdmin.value = claimValue;
+      return claimValue;
+    } catch (e) {
+      _logger.warning(
+        'Failed to read superAdmin custom claim',
+        tag: 'AuthService',
+        error: e,
+      );
+      return isSuperAdmin.value;
+    }
+  }
 
   Future<UserModel?> getCurrentUser() async {
     if (!_isReady) return null;

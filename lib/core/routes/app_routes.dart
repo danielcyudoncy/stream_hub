@@ -53,6 +53,7 @@ class AppRoutes {
   static const String miniPlayer = '/mini-player';
   static const String multiView = '/multi-view';
   static const String developer = '/developer';
+  static const String admin = '/admin';
   static const String playbackTest = '/developer/playback-test';
   static const String providerTest = '/developer/provider-test';
   static const String streamTest = '/developer/stream-test';
