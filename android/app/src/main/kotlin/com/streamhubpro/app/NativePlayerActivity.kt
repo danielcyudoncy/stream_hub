@@ -1,4 +1,4 @@
-package com.example.stream_hub
+package com.streamhubpro.app
 
 import android.app.Activity
 import android.app.AlertDialog
