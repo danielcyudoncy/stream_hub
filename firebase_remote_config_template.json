@@ -44,14 +44,14 @@
     },
     "apk_file_size": {
       "defaultValue": {
-        "value": "61302656"
+        "value": "61306679"
       },
       "description": "Exact byte size of the release APK for dynamic UI display and download progress.",
       "valueType": "NUMBER"
     },
     "apk_sha256": {
       "defaultValue": {
-        "value": "9eb4cadb220c0feb19ec45dba5dff91e242173be054c94cf8a3a3da6f11cf7e6"
+        "value": "f825c384e8a341bd021d8e1fd597894bcff4399989263c057fa374bad76815f2"
       },
       "description": "SHA-256 hex digest of the release APK verified before installation.",
       "valueType": "STRING"
