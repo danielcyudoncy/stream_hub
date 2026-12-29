@@ -8,12 +8,17 @@ set -euo pipefail
 #
 # Usage:
 #   ./tools/publish_release.sh                       # sync metadata only
-#   ./tools/publish_release.sh --deploy              # sync & deploy (Android APK + existing DMG if present)
+#   ./tools/publish_release.sh --copy-apks           # copy built universal + split APKs, then sync
+#   ./tools/publish_release.sh --deploy              # sync & deploy (Android APKs + existing DMG if present)
 #   ./tools/publish_release.sh --with-macos          # rebuild DMG, then sync metadata
 #   ./tools/publish_release.sh --with-macos --deploy # rebuild DMG, sync, & deploy everything
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+FLUTTER_APK_DIR="$ROOT_DIR/build/app/outputs/flutter-apk"
 APK_PATH="$ROOT_DIR/web/releases/stream_hub.apk"
+APK_ARM64_PATH="$ROOT_DIR/web/releases/stream_hub-arm64-v8a.apk"
+APK_ARMEABI_PATH="$ROOT_DIR/web/releases/stream_hub-armeabi-v7a.apk"
+APK_BASE_URL="https://stream-hub-fecfa.web.app/releases"
 DMG_PATH="$ROOT_DIR/web/releases/StreamHubPro.dmg"
 MACOS_DOWNLOAD_URL="https://stream-hub-fecfa.web.app/releases/StreamHubPro.dmg"
 PUBSPEC_PATH="$ROOT_DIR/pubspec.yaml"
@@ -23,17 +28,34 @@ RC_TEMPLATE_PATH="$ROOT_DIR/firebase_remote_config_template.json"
 
 DO_DEPLOY=false
 WITH_MACOS=false
+COPY_APKS=false
 for arg in "$@"; do
   case "$arg" in
     --deploy) DO_DEPLOY=true ;;
     --with-macos) WITH_MACOS=true ;;
+    --copy-apks) COPY_APKS=true ;;
     *)
       echo "Unknown option: $arg" >&2
-      echo "Usage: $0 [--with-macos] [--deploy]" >&2
+      echo "Usage: $0 [--copy-apks] [--with-macos] [--deploy]" >&2
       exit 1
       ;;
   esac
 done
+
+if [[ "$COPY_APKS" == true ]]; then
+  if [[ -f "$FLUTTER_APK_DIR/app-release.apk" ]]; then
+    cp "$FLUTTER_APK_DIR/app-release.apk" "$APK_PATH"
+    echo "Copied universal APK -> web/releases/stream_hub.apk"
+  fi
+  if [[ -f "$FLUTTER_APK_DIR/app-arm64-v8a-release.apk" ]]; then
+    cp "$FLUTTER_APK_DIR/app-arm64-v8a-release.apk" "$APK_ARM64_PATH"
+    echo "Copied arm64-v8a APK -> web/releases/stream_hub-arm64-v8a.apk"
+  fi
+  if [[ -f "$FLUTTER_APK_DIR/app-armeabi-v7a-release.apk" ]]; then
+    cp "$FLUTTER_APK_DIR/app-armeabi-v7a-release.apk" "$APK_ARMEABI_PATH"
+    echo "Copied armeabi-v7a APK -> web/releases/stream_hub-armeabi-v7a.apk"
+  fi
+fi
 
 if [[ "$WITH_MACOS" == true ]]; then
   "$ROOT_DIR/tools/build_macos_dmg.sh" --build
@@ -56,17 +78,36 @@ fi
 APK_SIZE="$(wc -c < "$APK_PATH" | tr -d '[:space:]')"
 APK_SHA256="$(shasum -a 256 "$APK_PATH" | awk '{print $1}')"
 
+APK_ARM64_SIZE="0"
+APK_ARM64_SHA256=""
+if [[ -f "$APK_ARM64_PATH" ]]; then
+  APK_ARM64_SIZE="$(wc -c < "$APK_ARM64_PATH" | tr -d '[:space:]')"
+  APK_ARM64_SHA256="$(shasum -a 256 "$APK_ARM64_PATH" | awk '{print $1}')"
+fi
+
+APK_ARMEABI_SIZE="0"
+APK_ARMEABI_SHA256=""
+if [[ -f "$APK_ARMEABI_PATH" ]]; then
+  APK_ARMEABI_SIZE="$(wc -c < "$APK_ARMEABI_PATH" | tr -d '[:space:]')"
+  APK_ARMEABI_SHA256="$(shasum -a 256 "$APK_ARMEABI_PATH" | awk '{print $1}')"
+fi
+
 DMG_SIZE="0"
 if [[ -f "$DMG_PATH" ]]; then
   DMG_SIZE="$(wc -c < "$DMG_PATH" | tr -d '[:space:]')"
 fi
 
 echo "Syncing release metadata:"
-echo "  version: $VERSION_NAME (build $BUILD_NUMBER)"
-echo "  apkSize: $APK_SIZE bytes"
-echo "  sha256:  $APK_SHA256"
+echo "  version:       $VERSION_NAME (build $BUILD_NUMBER)"
+echo "  universal apk: $APK_SIZE bytes ($APK_SHA256)"
+if [[ "$APK_ARM64_SIZE" -gt 0 ]]; then
+  echo "  arm64-v8a apk: $APK_ARM64_SIZE bytes ($APK_ARM64_SHA256)"
+fi
+if [[ "$APK_ARMEABI_SIZE" -gt 0 ]]; then
+  echo "  armeabi-v7a:   $APK_ARMEABI_SIZE bytes ($APK_ARMEABI_SHA256)"
+fi
 if [[ "$DMG_SIZE" -gt 0 ]]; then
-  echo "  dmgSize: $DMG_SIZE bytes"
+  echo "  dmgSize:       $DMG_SIZE bytes"
 fi
 
 # Update AppConstants fallback version/build
@@ -151,6 +192,14 @@ version_json = {
     "sha256": "$APK_SHA256",
     "release_notes": notes,
 }
+if int("$APK_ARM64_SIZE") > 0:
+    version_json["apk_arm64_v8a_url"] = "$APK_BASE_URL/stream_hub-arm64-v8a.apk"
+    version_json["apk_arm64_v8a_file_size"] = int("$APK_ARM64_SIZE")
+    version_json["apk_arm64_v8a_sha256"] = "$APK_ARM64_SHA256"
+if int("$APK_ARMEABI_SIZE") > 0:
+    version_json["apk_armeabi_v7a_url"] = "$APK_BASE_URL/stream_hub-armeabi-v7a.apk"
+    version_json["apk_armeabi_v7a_file_size"] = int("$APK_ARMEABI_SIZE")
+    version_json["apk_armeabi_v7a_sha256"] = "$APK_ARMEABI_SHA256"
 if int("$DMG_SIZE") > 0:
     version_json["macos_download_url"] = "$MACOS_DOWNLOAD_URL"
     version_json["macos_file_size"] = int("$DMG_SIZE")

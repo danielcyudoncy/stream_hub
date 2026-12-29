@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Download StreamHub Pro</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --card: #141923;
+      --border: #252c3b;
+      --text: #f3f6fc;
+      --muted: #9aa5b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --badge: #1e293b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 32px 16px;
+    }
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+    }
+    header {
+      text-align: center;
+      margin-bottom: 28px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 2rem;
+      letter-spacing: -0.02em;
+    }
+    .subtitle {
+      color: var(--muted);
+      margin: 0;
+    }
+    .version-pill {
+      display: inline-block;
+      margin-top: 12px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--badge);
+      border: 1px solid var(--border);
+      font-size: 0.85rem;
+      color: #cfe0ff;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .card.primary {
+      border-color: var(--accent);
+    }
+    .card-info h2 {
+      margin: 0 0 4px;
+      font-size: 1.05rem;
+    }
+    .card-info p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .meta {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+    a.btn {
+      display: inline-block;
+      padding: 10px 18px;
+      border-radius: 10px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.92rem;
+      background: #232b3b;
+      color: var(--text);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+      transition: background 0.15s ease;
+    }
+    a.btn:hover { background: #2d374c; }
+    a.btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    a.btn.primary:hover { background: var(--accent-hover); }
+    .notes {
+      margin-top: 24px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+    }
+    .notes h3 { margin: 0 0 10px; font-size: 1rem; }
+    .notes ul { margin: 0; padding-left: 18px; color: var(--muted); }
+    .notes li { margin-bottom: 6px; }
+    .tip {
+      margin-top: 18px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      text-align: center;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>StreamHub Pro</h1>
+      <p class="subtitle">Choose the installer that matches your device.</p>
+      <div class="version-pill" id="version-pill">Loading version…</div>
+    </header>
+
+    <div class="card primary">
+      <div class="card-info">
+        <h2>Android — Universal (Recommended)</h2>
+        <p>Works on all Android phones and Android TV boxes (64-bit &amp; 32-bit).</p>
+        <div class="meta" id="meta-universal">releases/stream_hub.apk</div>
+      </div>
+      <a class="btn primary" id="btn-universal" href="releases/stream_hub.apk">Download APK</a>
+    </div>
+
+    <div class="card hidden" id="card-arm64">
+      <div class="card-info">
+        <h2>Android — 64-bit (arm64-v8a)</h2>
+        <p>Smaller download for modern 64-bit Android phones and newer 64-bit TV boxes.</p>
+        <div class="meta" id="meta-arm64">releases/stream_hub-arm64-v8a.apk</div>
+      </div>
+      <a class="btn" id="btn-arm64" href="releases/stream_hub-arm64-v8a.apk">Download arm64-v8a</a>
+    </div>
+
+    <div class="card hidden" id="card-armeabi">
+      <div class="card-info">
+        <h2>Android — 32-bit (armeabi-v7a)</h2>
+        <p>Smaller download for budget/older 32-bit Android TV boxes and phones.</p>
+        <div class="meta" id="meta-armeabi">releases/stream_hub-armeabi-v7a.apk</div>
+      </div>
+      <a class="btn" id="btn-armeabi" href="releases/stream_hub-armeabi-v7a.apk">Download armeabi-v7a</a>
+    </div>
+
+    <div class="card hidden" id="card-macos">
+      <div class="card-info">
+        <h2>macOS Installer (.dmg)</h2>
+        <p>Direct installer for macOS desktop.</p>
+        <div class="meta" id="meta-macos">releases/StreamHubPro.dmg</div>
+      </div>
+      <a class="btn" id="btn-macos" href="releases/StreamHubPro.dmg">Download DMG</a>
+    </div>
+
+    <section class="notes hidden" id="notes-section">
+      <h3>What's New</h3>
+      <ul id="notes-list"></ul>
+    </section>
+
+    <p class="tip">
+      Not sure which Android version your TV box uses? Pick <strong>Universal (Recommended)</strong>.
+      If updating from a much older test build fails, uninstall the previous version first.
+    </p>
+  </div>
+
+  <script>
+    function formatMB(bytes) {
+      if (!bytes || bytes <= 0) return '';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    fetch('releases/version.json', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        const pill = document.getElementById('version-pill');
+        pill.textContent = 'Version ' + (data.latest_version || '1.0.1') +
+          (data.build_number ? ' (build ' + data.build_number + ')' : '');
+
+        if (data.apk_url) {
+          document.getElementById('btn-universal').href = data.apk_url;
+        }
+        const uniSize = formatMB(data.file_size);
+        if (uniSize) {
+          document.getElementById('meta-universal').textContent = 'Universal APK • ' + uniSize;
+        }
+
+        if (data.apk_arm64_v8a_url) {
+          document.getElementById('card-arm64').classList.remove('hidden');
+          document.getElementById('btn-arm64').href = data.apk_arm64_v8a_url;
+          const s = formatMB(data.apk_arm64_v8a_file_size);
+          if (s) document.getElementById('meta-arm64').textContent = 'arm64-v8a APK • ' + s;
+        }
+
+        if (data.apk_armeabi_v7a_url) {
+          document.getElementById('card-armeabi').classList.remove('hidden');
+          document.getElementById('btn-armeabi').href = data.apk_armeabi_v7a_url;
+          const s = formatMB(data.apk_armeabi_v7a_file_size);
+          if (s) document.getElementById('meta-armeabi').textContent = 'armeabi-v7a APK • ' + s;
+        }
+
+        if (data.macos_download_url) {
+          document.getElementById('card-macos').classList.remove('hidden');
+          document.getElementById('btn-macos').href = data.macos_download_url;
+          const s = formatMB(data.macos_file_size);
+          if (s) document.getElementById('meta-macos').textContent = 'macOS DMG • ' + s;
+        }
+
+        if (Array.isArray(data.release_notes) && data.release_notes.length > 0) {
+          const list = document.getElementById('notes-list');
+          data.release_notes.forEach((note) => {
+            const li = document.createElement('li');
+            li.textContent = note;
+            list.appendChild(li);
+          });
+          document.getElementById('notes-section').classList.remove('hidden');
+        }
+      })
+      .catch(() => {
+        document.getElementById('version-pill').textContent = 'Latest Release';
+      });
+  </script>
+</body>
+</html>
