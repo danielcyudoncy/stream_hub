@@ -71,26 +71,26 @@ class SettingsPage extends GetView<SettingsController> {
                 children: [
                   AppSpacing.heightXL,
                   _buildDeveloperSection(context, colorScheme),
-                  Builder(builder: (context) {
-                    final isSuperAdminRx = controller.isSuperAdminRx;
-                    if (isSuperAdminRx == null) {
-                      return const SizedBox.shrink();
-                    }
-                    return Obx(() {
-                      if (!isSuperAdminRx.value) {
-                        return const SizedBox.shrink();
-                      }
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          AppSpacing.heightMD,
-                          _buildAdminSection(context, colorScheme),
-                        ],
-                      );
-                    });
-                  }),
                 ],
               );
+            }),
+            Builder(builder: (context) {
+              final isSuperAdminRx = controller.isSuperAdminRx;
+              if (isSuperAdminRx == null) {
+                return const SizedBox.shrink();
+              }
+              return Obx(() {
+                if (!isSuperAdminRx.value) {
+                  return const SizedBox.shrink();
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AppSpacing.heightXL,
+                    _buildAdminSection(context, colorScheme),
+                  ],
+                );
+              });
             }),
             AppSpacing.heightXXL,
           ],

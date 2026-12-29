@@ -1407,8 +1407,15 @@ export const adminGetStats = onRequest(
         }
 
         const subRefs = page.users.map((u) => subscriptionDocRef(u.uid));
-        const subSnaps =
-          subRefs.length > 0 ? await db.getAll(...subRefs) : [];
+        const subSnaps: admin.firestore.DocumentSnapshot[] = [];
+        const batchSize = 500;
+        for (let i = 0; i < subRefs.length; i += batchSize) {
+          const chunk = subRefs.slice(i, i + batchSize);
+          if (chunk.length > 0) {
+            const snaps = await db.getAll(...chunk);
+            subSnaps.push(...snaps);
+          }
+        }
 
         for (const snap of subSnaps) {
           if (!snap.exists) continue;

@@ -246,39 +246,11 @@ class AdminPage extends GetView<AdminController> {
     );
   }
 
-  Future<int?> _promptDaysDialog(BuildContext context) async {
-    final textController = TextEditingController(text: '30');
-    final result = await showDialog<int>(
+  Future<int?> _promptDaysDialog(BuildContext context) {
+    return showDialog<int>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Custom Duration (Days)'),
-        content: TextField(
-          controller: textController,
-          keyboardType: TextInputType.number,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Days (1 – 3650)',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final parsed = int.tryParse(textController.text.trim());
-              if (parsed == null || parsed < 1 || parsed > 3650) return;
-              Navigator.of(ctx).pop(parsed);
-            },
-            child: const Text('Continue'),
-          ),
-        ],
-      ),
+      builder: (_) => const _CustomDaysDialog(),
     );
-    textController.dispose();
-    return result;
   }
 
   Future<void> _confirmRevoke(
@@ -986,6 +958,53 @@ class _DpadSearchFieldState extends State<_DpadSearchField> {
         ),
         isDense: true,
       ),
+    );
+  }
+}
+
+class _CustomDaysDialog extends StatefulWidget {
+  const _CustomDaysDialog();
+
+  @override
+  State<_CustomDaysDialog> createState() => _CustomDaysDialogState();
+}
+
+class _CustomDaysDialogState extends State<_CustomDaysDialog> {
+  final TextEditingController _textController = TextEditingController(text: '30');
+
+  @override
+  void dispose() {
+    _textController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Custom Duration (Days)'),
+      content: TextField(
+        controller: _textController,
+        keyboardType: TextInputType.number,
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: 'Days (1 – 3650)',
+          border: OutlineInputBorder(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final parsed = int.tryParse(_textController.text.trim());
+            if (parsed == null || parsed < 1 || parsed > 3650) return;
+            Navigator.of(context).pop(parsed);
+          },
+          child: const Text('Continue'),
+        ),
+      ],
     );
   }
 }
