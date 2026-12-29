@@ -20,7 +20,14 @@ trap cleanup EXIT
 
 if [[ "${1:-}" == "--build" ]]; then
   echo "Building macOS release app..."
-  (cd "$ROOT_DIR" && flutter build macos --release)
+  DART_DEFINE_ARGS=()
+  if [[ -f "$ROOT_DIR/dart_defines.json" ]]; then
+    echo "Using dart_defines.json"
+    DART_DEFINE_ARGS+=(--dart-define-from-file="$ROOT_DIR/dart_defines.json")
+  else
+    echo "WARNING: dart_defines.json not found; TMDB_API_KEY and other defines will be empty." >&2
+  fi
+  (cd "$ROOT_DIR" && flutter build macos --release "${DART_DEFINE_ARGS[@]}")
 fi
 
 if [[ ! -d "$APP_PATH" ]]; then

@@ -74,16 +74,20 @@ class _LiveTvSkeletonState extends State<LiveTvSkeleton>
             const SizedBox(height: AppSpacing.md),
 
             // Category chips skeleton
-            Row(
-              children: List.generate(
-                4,
-                (index) => Container(
-                  width: 90.0,
-                  height: 36.0,
-                  margin: const EdgeInsets.only(right: AppSpacing.sm),
-                  decoration: BoxDecoration(
-                    color: baseColor,
-                    borderRadius: AppRadius.pill,
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const NeverScrollableScrollPhysics(),
+              child: Row(
+                children: List.generate(
+                  4,
+                  (index) => Container(
+                    width: 90.0,
+                    height: 36.0,
+                    margin: const EdgeInsets.only(right: AppSpacing.sm),
+                    decoration: BoxDecoration(
+                      color: baseColor,
+                      borderRadius: AppRadius.pill,
+                    ),
                   ),
                 ),
               ),
