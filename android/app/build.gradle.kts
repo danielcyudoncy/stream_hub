@@ -49,6 +49,11 @@ android {
                 if (!storeFilePath.isNullOrBlank()) {
                     storeFile = file(storeFilePath)
                 }
+                // Enable both v1 (JAR) and v2 (APK Signature Scheme v2) so older
+                // Android TV boxes and custom sideloading installers can verify
+                // the APK without reporting a package conflict/invalid error.
+                enableV1Signing = true
+                enableV2Signing = true
             }
         }
     }
@@ -60,6 +65,10 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 
