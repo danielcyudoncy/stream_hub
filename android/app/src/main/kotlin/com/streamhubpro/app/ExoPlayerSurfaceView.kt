@@ -1,4 +1,4 @@
-package com.example.stream_hub
+package com.streamhubpro.app
 
 import android.content.Context
 import android.net.Uri
@@ -58,7 +58,7 @@ class ExoPlayerSurfaceView(
 ) : PlatformView, MethodChannel.MethodCallHandler {
 
     companion object {
-        const val viewType = "com.example.stream_hub/exo_surface"
+        const val viewType = "com.streamhubpro.app/exo_surface"
 
         private const val DEFAULT_USER_AGENT = "StreamHubPro/1.0 (Android)"
         private const val CONNECT_TIMEOUT_MS = 15_000

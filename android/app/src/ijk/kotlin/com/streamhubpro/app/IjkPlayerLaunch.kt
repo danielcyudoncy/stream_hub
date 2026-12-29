@@ -1,4 +1,4 @@
-package com.example.stream_hub
+package com.streamhubpro.app
 
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel

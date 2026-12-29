@@ -1,4 +1,4 @@
-package com.example.stream_hub
+package com.streamhubpro.app
 
 import android.content.Context
 import io.flutter.plugin.common.BinaryMessenger
@@ -8,7 +8,7 @@ import io.flutter.plugin.platform.PlatformViewFactory
 
 /**
  * Creates [ExoPlayerSurfaceView] platform views for the
- * `com.example.stream_hub/exo_surface` view type.
+ * `com.streamhubpro.app/exo_surface` view type.
  *
  * The factory is registered in [MainActivity.configureFlutterEngine] using the
  * engine's binary messenger so each created view can open its own method and

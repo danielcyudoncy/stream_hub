@@ -1,4 +1,4 @@
-package com.example.stream_hub
+package com.streamhubpro.app
 
 import androidx.annotation.OptIn
 import androidx.media3.common.PlaybackException

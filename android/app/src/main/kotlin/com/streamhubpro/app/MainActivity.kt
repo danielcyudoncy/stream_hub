@@ -1,4 +1,4 @@
-package com.example.stream_hub
+package com.streamhubpro.app
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -42,7 +42,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
                 try {
-                    val ijkClass = Class.forName("com.example.stream_hub.IjkPlayerActivity")
+                    val ijkClass = Class.forName("com.streamhubpro.app.IjkPlayerActivity")
                     val companionField = ijkClass.getField("Companion").get(null)
                     val instanceMethod = companionField.javaClass.getMethod("getInstance")
                     val ijkInstance = instanceMethod.invoke(companionField) as? android.app.Activity
@@ -404,7 +404,7 @@ class MainActivity : FlutterActivity() {
         // the call silently no-ops).
         try {
             val launchClass =
-                Class.forName("com.example.stream_hub.IjkPlayerLaunch")
+                Class.forName("com.streamhubpro.app.IjkPlayerLaunch")
             launchClass
                 .getMethod("register", android.content.Context::class.java, FlutterEngine::class.java)
                 .invoke(null, this, flutterEngine)

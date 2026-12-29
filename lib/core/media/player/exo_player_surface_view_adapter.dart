@@ -42,7 +42,7 @@ import 'package:stream_hub/core/streaming/security/sensitive_data_redactor.dart'
 /// - Control: `stream_hub/exo_surface_<viewId>` (MethodChannel).
 /// - Events: `stream_hub/exo_surface_events_<viewId>` (EventChannel).
 class ExoPlayerSurfaceViewAdapter implements PlayerAdapter, StructuredErrorReporter, PipFloatingCapable {
-  static const String _viewType = 'com.example.stream_hub/exo_surface';
+  static const String _viewType = 'com.streamhubpro.app/exo_surface';
   static const Duration _viewMountTimeout = Duration(seconds: 20);
 
   /// Whether ExoPlayer's native SurfaceView backend is available.
