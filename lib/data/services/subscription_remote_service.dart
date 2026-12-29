@@ -233,6 +233,35 @@ class SubscriptionRemoteService extends GetxService {
     return null;
   }
 
+  /// Streams real-time subscription updates from Firestore for [userId].
+  ///
+  /// Returns an empty stream when Firestore is unavailable or the caller is not
+  /// authorized to read [userId]'s subscription document.
+  Stream<SubscriptionModel?> watchFirestoreSubscription(String userId) {
+    final firestore = _effectiveFirestore;
+    if (firestore == null || !_canAccessRemoteUser(userId)) {
+      return const Stream<SubscriptionModel?>.empty();
+    }
+
+    return firestore
+        .collection('users')
+        .doc(userId)
+        .collection('subscription')
+        .doc('current')
+        .snapshots()
+        .map((doc) {
+          if (!doc.exists || doc.data() == null) return null;
+          return SubscriptionModel.fromJson(doc.data()!);
+        })
+        .handleError((Object error) {
+          _logger.warning(
+            'Real-time subscription listener error',
+            tag: 'SubscriptionRemoteService',
+            error: error,
+          );
+        });
+  }
+
   /// Disables recurring subscription via Cloud Function using the user's
   /// server-stored subscription code and Paystack email_token.
   Future<bool> disableSubscription({required String subscriptionCode, String? token}) async {

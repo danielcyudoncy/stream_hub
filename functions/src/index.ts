@@ -1167,9 +1167,10 @@ export const adminGrantSubscription = onRequest(
       const nowIso = now.toISOString();
       const subRef = subscriptionDocRef(targetUser.uid);
       const existingSnap = await subRef.get();
+      const existingData = existingSnap.data();
       const existingCreatedAt =
-        typeof existingSnap.data()?.createdAt === "string"
-          ? existingSnap.data()!.createdAt
+        typeof existingData?.createdAt === "string"
+          ? existingData.createdAt
           : nowIso;
 
       let status = "active";
@@ -1177,6 +1178,7 @@ export const adminGrantSubscription = onRequest(
       let planName = ADMIN_COMP_LIFETIME_PLAN_NAME;
       let interval = "lifetime";
       let expiryDate = ADMIN_LIFETIME_EXPIRY_ISO;
+      let extendedFrom: string | null = null;
 
       if (grantType === "owner_vip") {
         planCode = ADMIN_OWNER_PLAN_CODE;
@@ -1200,11 +1202,39 @@ export const adminGrantSubscription = onRequest(
           return;
         }
         const wholeDays = Math.trunc(days);
+        const existingStatus =
+          typeof existingData?.status === "string" ? existingData.status : "";
+        const existingTier =
+          typeof existingData?.tier === "string" ? existingData.tier : "";
+        const existingExpiryMs =
+          typeof existingData?.expiryDate === "string"
+            ? Date.parse(existingData.expiryDate)
+            : NaN;
+        const isActiveUnexpired =
+          (existingStatus === "active" || existingStatus === "trial") &&
+          existingTier === "premium" &&
+          Number.isFinite(existingExpiryMs) &&
+          existingExpiryMs > now.getTime();
+        const isLifetimePass =
+          existingData?.interval === "lifetime" ||
+          existingData?.planCode === ADMIN_OWNER_PLAN_CODE ||
+          existingData?.planCode === ADMIN_COMP_LIFETIME_PLAN_CODE;
+
+        const baseTimeMs =
+          isActiveUnexpired && !isLifetimePass
+            ? existingExpiryMs
+            : now.getTime();
+        if (isActiveUnexpired && !isLifetimePass) {
+          extendedFrom = new Date(existingExpiryMs).toISOString();
+        }
+
         planCode = `COMP_${wholeDays}D`;
-        planName = `Comped Premium (${wholeDays} days)`;
+        planName = extendedFrom
+          ? `Comped Premium (+${wholeDays} days)`
+          : `Comped Premium (${wholeDays} days)`;
         interval = "custom";
         expiryDate = new Date(
-          now.getTime() + wholeDays * 24 * 60 * 60 * 1000
+          baseTimeMs + wholeDays * 24 * 60 * 60 * 1000
         ).toISOString();
       } else if (grantType !== "lifetime") {
         res.status(400).json({
@@ -1240,7 +1270,12 @@ export const adminGrantSubscription = onRequest(
         targetEmail: targetUser.email ?? null,
         action: "grant_subscription",
         reason,
-        metadata: {grantType, planCode, expiryDate},
+        metadata: {
+          grantType,
+          planCode,
+          expiryDate,
+          ...(extendedFrom ? {extendedFrom} : {}),
+        },
       });
 
       res.status(200).json({

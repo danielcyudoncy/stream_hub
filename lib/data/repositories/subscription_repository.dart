@@ -41,6 +41,8 @@ class SubscriptionRepositoryImpl extends GetxService implements SubscriptionRepo
 
   SubscriptionModel _currentSubscription = SubscriptionModel.free(userId: '', email: '');
   StreamSubscription<User?>? _authSub;
+  StreamSubscription<SubscriptionModel?>? _remoteSub;
+  String? _watchingUserId;
 
   SubscriptionRepositoryImpl({
     SubscriptionLocalService? localService,
@@ -67,6 +69,47 @@ class SubscriptionRepositoryImpl extends GetxService implements SubscriptionRepo
     super.onInit();
     _loadInitialState();
     _listenToAuthChanges();
+    final initialUid = _getEffectiveUserId();
+    if (initialUid != SubscriptionRemoteService.localUserId) {
+      _startRemoteSubscriptionWatch(initialUid);
+    }
+  }
+
+  void _startRemoteSubscriptionWatch(String userId) {
+    if (userId == SubscriptionRemoteService.localUserId || _watchingUserId == userId) {
+      return;
+    }
+    _stopRemoteSubscriptionWatch();
+    _watchingUserId = userId;
+    try {
+      _remoteSub = _remoteService.watchFirestoreSubscription(userId).listen(
+        (remoteModel) async {
+          if (remoteModel == null) return;
+          if (_watchingUserId != userId) return;
+          await _localService.saveSubscription(remoteModel);
+          _updateCurrent(remoteModel);
+        },
+        onError: (Object error) {
+          _logger.warning(
+            'Subscription stream error for $userId',
+            tag: 'SubscriptionRepository',
+            error: error,
+          );
+        },
+      );
+    } catch (e) {
+      _logger.warning(
+        'Could not start real-time subscription watch',
+        tag: 'SubscriptionRepository',
+        error: e,
+      );
+    }
+  }
+
+  void _stopRemoteSubscriptionWatch() {
+    _remoteSub?.cancel();
+    _remoteSub = null;
+    _watchingUserId = null;
   }
 
   void _listenToAuthChanges() {
@@ -78,11 +121,13 @@ class SubscriptionRepositoryImpl extends GetxService implements SubscriptionRepo
             ? user.uid
             : SubscriptionRemoteService.localUserId;
         if (nextUid == SubscriptionRemoteService.localUserId) {
+          _stopRemoteSubscriptionWatch();
           if (_currentSubscription.userId != SubscriptionRemoteService.localUserId) {
             await clearLocalState();
           }
           return;
         }
+        _startRemoteSubscriptionWatch(nextUid);
         if (_currentSubscription.userId != nextUid) {
           await getSubscription(forceRefresh: true);
         }
@@ -320,6 +365,7 @@ class SubscriptionRepositoryImpl extends GetxService implements SubscriptionRepo
 
   @override
   void onClose() {
+    _stopRemoteSubscriptionWatch();
     _authSub?.cancel();
     _subscriptionStreamController.close();
     super.onClose();
